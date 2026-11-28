@@ -1,10 +1,85 @@
+----------------------------
+Highlights of the project
+-----------------------------
+1. does not hallucinate, does not give generic answers.
+2. answer only department related queries.
+3. provide me list of auditing standards and policies.
+4. list of auditors and contact numbers.
+5. it was taking long time, now caching used.
+6. RBAC so other depts audits cannot be seen by others.
+7. one query from sys add, one form dept A and one in hindi.
 General Notes
 --------------------
+
+Okay now build a complete end to end working professional, enterprise grade project. 
+DO NOT deploy it yet on google but create/update deployment script.
+first I will deploy in local system.
+below are the expectations from the google.
+update or enhance the project as per instructions below.
+
 - few lessons from the google meeting
 1. add avatar in voice agent
 2. use system instructions.
-3. use gemini 3.8 live model for demo
+3. Feedback from the team
+Strong, security-first multi-agent assistant for government CISOs and auditors with strict RBAC, read-only connectors, and officer-approved ticketing. For the next phase, upgrade from separate STT/TTS pipelines to native Gemini Live audio for lower latency and mid-sentence interruptions, and add clear deployment cost and time-saved metrics.
 
+refer this link from google hackathon:
+https://hack2skill.com/event/buildwithgemini/#problems
+
+refer evaluation criteria as well mentioned in the above link.
+
+refer below details from my theme "Voice-Powered Enterprise Knowledge & Decision Agent:
+
+Build with Google Gemini: Voice & Conversational AI Challenge
+
+Real work in India happens on the move. Field teams, plant and site staff, and regional teams cannot pause a live task to type a search query or navigate a menu in English.
+
+Problem Statement
+Organizations hold valuable knowledge across documents, support tickets, project wikis, chat conversations and other enterprise sources. Employees often struggle to find the right information quickly, and then have to switch to another system to act on it: raise a ticket, check stock, log a fault, update a record. This is especially true for field teams, plant and site staff, and regional teams who work away from a desk, are more comfortable in their own language than in English, and cannot stop to type.
+
+Much of this knowledge is written in English, which creates a barrier for people who think and speak in regional languages or mix languages naturally. Important insights stay buried across systems, while employees lose time searching, piecing information together and manually carrying out the follow-up steps.
+
+The opportunity goes beyond answering questions faster. A real-time voice agent can let employees ask in the language they actually speak, get a grounded answer, and trigger the next step through connected systems, all hands-free and in the flow of work.
+
+What Participants Are Asked to Build
+Build a real-time, voice-to-voice AI Knowledge & Decision Agent using native audio-to-audio capabilities of Gemini (such as the Gemini Live API on Google Cloud) that helps employees access organizational knowledge and act on it across multiple enterprise data sources.
+
+The agent must be action-oriented, not a passive Q&A chatbot. It should handle natural spoken dialogue, including mid-sentence interruptions, regional accents and code-switched speech such as Hinglish or Tanglish. It should understand intent, retrieve and synthesize relevant knowledge (including content written in a different language from the question), respond in the user's language, and execute a real follow-up action in a connected system, such as a ticketing tool, inventory database, work-order system or CRM.
+
+You may target any high-impact sector, for example Retail, eCommerce, Manufacturing, Tech & Media, Telecom, Professional Services, Life Sciences & Healthcare, Fintech, Insurance, MSME Logistics, Field Services or Hospitality.
+
+What You Decide to Build
+You choose the industry, business challenge and use case. In your submission, define:
+
+Target User & Setting: Who uses your voice agent, and in what physical environment (plant floor, retail counter, vehicle, field site)?
+Operational Friction: What exact business bottleneck are you solving?
+Action Execution Path: How does spoken intent connect to retrieved knowledge and then to a database or API action?
+Commercial Viability: How does your solution create measurable, scalable ROI and hold up on unit economics at scale?
+Key Capabilities
+Native real-time voice experience: Voice as the primary interaction, with sub-second responses, natural turn-taking and smooth handling of mid-sentence interruptions. Text, documents, images or other modalities where they add value.
+Vernacular and code-switched fluency: Understand questions asked in Indic languages, local dialects or mixed-language speech, and answer in the language the user prefers.
+Cross-language retrieval: Retrieve and synthesize answers from sources written in a different language from the spoken query.
+Multi-source enterprise knowledge: Connect documents, support tickets, wikis, chats and other relevant organizational sources.
+Intelligent search and synthesis: Combine information from multiple sources into a coherent, useful spoken response.
+Grounded action execution: Turn the answer into a downstream action, such as raising a ticket, checking or updating inventory, logging a fault, creating a work order or updating a record.
+Trust and safety: Cite sources for verification and confirm important actions with the user (for example, a spoken read-back) before executing them.
+Acoustic and field resilience: Maintain reliable understanding in noisy plant, field or on-the-move environments.
+Expected Output
+A functional prototype or agentic workflow that shows how Gemini can help users interact with and act on enterprise knowledge through real-time voice.
+
+The demonstration should include:
+
+A live voice interaction with natural turn-taking and at least one interruption.
+At least one interaction in a language other than English, or in code-switched speech, ideally with realistic background noise.
+A grounded response that shows how the input was understood and connected to relevant organizational information.
+At least one real backend action triggered by the spoken request (a mocked system is acceptable).
+Visible response latency.
+Submissions should show measurable value and commercial viability, such as response latency, task completion rate, time saved finding information, answer accuracy, language coverage, and cost per resolved query or overall ROI at scale.
+
+Optional Extension (Bonus)
+Solutions may also show how knowledge, feedback or ideas spoken by employees can be captured and structured into the organization's knowledge base, or turned into personalized, shareable outputs. This is optional and is not required to qualify.
+
+*********************************
 - tool name
 MyVoice MyCyberSecurity
 Your Voice. Your Cybersecurity. Your Control.

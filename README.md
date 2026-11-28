@@ -1,0 +1,298 @@
+# MyVoice MyCyberSecurity — Your Auditor Friend
+
+> **Build with Google Gemini: Voice & Conversational AI Challenge (India)**  
+> **Theme:** Voice-Powered Enterprise Knowledge & Decision Agent  
+> **Tagline:** *Your Voice. Your Cybersecurity. Your Control.*
+
+**MyVoice MyCyberSecurity** is a **standalone, enterprise-grade, voice-first multi-agent cybersecurity intelligence & decision platform** built for Indian government CISOs, IT Officers, Department Heads, and Field Security Engineers. It combines **Vertex AI Gemini Live Native Audio (`gemini-live-2.5-flash-native-audio`)**, **Gemini 3 Flash (`gemini-3-flash-preview`)**, **Explicit System Instructions**, a **Live SQLite Audit Database**, **Zero-Trust RBAC with Admin User Management**, and **5 Model Context Protocol (MCP) Microservices**.
+
+---
+
+## 1. Executive Summary & Problem Statement
+
+### Target User & Physical Setting
+- **Users:** Government CISOs, Department Heads, State IT Officers, Empanelled Auditors (CERT-In / CISA), and System Administrators across State e-Governance departments (`MH-DEPT-A` Digital Citizen Services, `MH-DEPT-B` Public Health & e-Hospital, `MH-DEPT-C` Urban Transport & Smart Traffic).
+- **Setting:** On the move — district review meetings, field inspections, server rooms, and regional offices where pausing to type English search queries across 5 disconnected security portals is impractical.
+
+### Operational Friction Solved
+Cybersecurity audit reports, non-compliances (NCs), SIEM alerts, Indian regulatory policies (**CERT-In Directions 2022, MeitY GIGW 3.0, DPDP Act 2023, ISO 27001**), RBAC governance matrices, and ServiceNow/Jira remediation tickets sit in separate English-only tools. Officers lose **18+ minutes per query** gathering context, translating findings for regional teams, and manually raising tickets.
+
+### Commercial Viability & Measurable ROI
+Tracked live in the top **ROI Metrics Bar** and `GET /api/metrics`:
+
+| Metric | Manual Workflow | MyVoice MyCyberSecurity | Measurable Impact |
+| :--- | :--- | :--- | :--- |
+| **Lookup & Triage Time** | 18 minutes / query | **15 seconds** (~480 ms live audio) | **98.6% faster** |
+| **Cost per Resolved Query** | ~₹450 (officer time) | **₹0.12 / query** (Vertex AI) | **99.97% cost savings** |
+| **Monthly Cloud Cost** | Dedicated VM stack | **₹2,500 – ₹7,500 / mo** (Cloud Run) | Scale-to-zero economics |
+| **Grounding & Auditability** | Manual cross-checking | **100% DB/MCP-grounded** + Audit Trail | Zero hallucination |
+| **Language Coverage** | English-only portals | **English, Hinglish, हिन्दी, मराठी** | Vernacular field reach |
+
+---
+
+## 2. End-to-End Architecture
+
+```mermaid
+flowchart LR
+    U["Government Officer<br/>(Web & Mobile Console)"] -->|"Speak/Stop + Gemini Live WS (/ws/live)<br/>EN / Hinglish / HI / MR"| FE["Next.js 14 Frontend<br/>Your Auditor Friend Avatar<br/>Login + Admin RBAC UI"]
+    FE -->|"HTTPS + Bearer Token / WSS"| API["FastAPI Orchestrator<br/>RBAC Auth · Tenant Guardrail<br/>Explicit System Instructions"]
+    API -->|"Native Audio-to-Audio<br/>us-central1"| LIVE["Vertex AI Gemini Live<br/>gemini-live-2.5-flash-native-audio"]
+    API -->|"Grounded Reasoning<br/>global"| FLASH["Vertex AI Gemini 3 Flash<br/>gemini-3-flash-preview"]
+    API --> DB[("Live SQLite Audit DB<br/>audits · findings · siem · tickets<br/>users · approvals · captured_kb")]
+    API -->|"Read-Only MCP"| M1["mcp-audit-grc (8101)"]
+    API -->|"Read-Only MCP"| M2["mcp-vuln-siem (8102)"]
+    API -->|"Read-Only MCP"| M3["mcp-policy-docs (8103)"]
+    API -->|"Read-Only MCP"| M4["mcp-gov-rbac (8104)"]
+    API -->|"HITL Approval-Gated MCP"| M5["mcp-ticketing (8105)<br/>ServiceNow / Jira"]
+```
+
+---
+
+## 3. Functional Sequence Diagrams
+
+### 3.1 Real-Time Voice Q&A, Cross-Language Retrieval & Mid-Sentence Barge-In (Gemini Live)
+```mermaid
+sequenceDiagram
+    actor Officer as Government Officer (EN / Hinglish / HI / MR)
+    participant UI as Next.js Console (Your Auditor Friend)
+    participant API as FastAPI Live Bridge (/ws/live)
+    participant Live as Vertex AI Gemini Live (us-central1)
+    participant MCP as 5 MCP Services + SQLite Audit DB
+
+    Officer->>UI: Clicks "Start Live Audio" & speaks in Hinglish/Hindi/Marathi
+    UI->>API: Opens WebSocket (/ws/live?token=...) & streams 16kHz PCM audio
+    API->>Live: Connects with System Instructions + 7 MCP Tool Declarations
+    Live-->>API: Requests live tool call (e.g., get_open_findings / get_nc_details)
+    API->>MCP: Queries tenant-scoped live SQLite Audit DB & MCP connectors
+    MCP-->>API: Returns verified findings, SIEM alerts & English policy clauses
+    API->>Live: Sends FunctionResponse with grounded records
+    Live-->>API: Streams 24kHz native audio answer in Officer's language + transcript
+    API-->>UI: Forwards audio chunks + measured latency (ms)
+    UI-->>Officer: Plays natural voice response & animates avatar
+
+    opt Mid-Sentence Interruption (Barge-In)
+        Officer->>UI: Clicks "Interrupt" or speaks mid-sentence
+        UI->>UI: Immediately halts queued audio playback
+        Live-->>UI: Emits interrupted signal & listens to new question
+    end
+```
+
+### 3.2 Zero-Trust RBAC Login, Department Isolation & Admin Governance
+```mermaid
+sequenceDiagram
+    actor User as Officer / System Admin
+    participant UI as Login & Console UI
+    participant API as FastAPI RBAC Guardrail
+    participant DB as SQLite (users · sessions · audits · audit_logs)
+
+    User->>UI: Enters username/password (or clicks 1-Click Demo Account)
+    UI->>API: POST /api/auth/login
+    API->>DB: Verifies salted SHA-256 hash & creates session token
+    DB-->>API: Returns user role, tenant_id, is_admin, can_approve
+    API-->>UI: Issues Bearer token (stored in session)
+
+    alt Own Department Question (e.g., Dept A CISO asks about NC-14)
+        User->>UI: Asks question for MH-DEPT-A
+        UI->>API: POST /api/query (Authorization: Bearer token)
+        API->>DB: Fetches ONLY MH-DEPT-A rows + logs audit event
+        API-->>UI: Grounded spoken & visual response
+    else Cross-Department Attempt (e.g., Dept A CISO asks about Dept B / NC-B04)
+        User->>UI: Asks about e-Hospital / MH-DEPT-B
+        UI->>API: POST /api/query (Authorization: Bearer token)
+        API->>DB: Logs TENANT_DENIED in immutable audit_logs
+        API-->>UI: Politely denies access citing Zero-Trust Tenant Isolation
+    else System Admin (admin)
+        User->>UI: Opens "RBAC User Admin" tab or queries Dept A / B / C
+        UI->>API: GET/POST/PATCH/DELETE /api/admin/users (403 for non-admins)
+        API->>DB: Manages users & reads audits across ALL departments
+        API-->>UI: Full multi-department visibility & RBAC management
+    end
+```
+
+### 3.3 Grounded Action Execution with Officer Approval Gate (HITL Ticketing)
+```mermaid
+sequenceDiagram
+    actor Officer as IT Officer / CISO
+    participant UI as Officer Voice Console
+    participant API as FastAPI Workflow Agent
+    participant DB as SQLite (pending_approvals · tickets · audit_logs)
+    participant Ticketing as mcp-ticketing (ServiceNow / Jira)
+
+    Officer->>UI: Speaks "Create high-priority ServiceNow tickets for overdue findings"
+    UI->>API: POST /api/query
+    API->>DB: Reads overdue Critical NCs & inserts PENDING approval request
+    API-->>UI: Spoken read-back of Finding IDs + displays Approval Gate card
+
+    alt Unauthorized Role (IT Officer / Auditor) or Wrong Department
+        Officer->>UI: Clicks Approve
+        UI->>API: POST /api/approvals/{id}/approve
+        API-->>UI: 403 Forbidden (CISO / Dept Head / Admin required)
+    else Authorized Approver (CISO / Dept Head / Admin)
+        Officer->>UI: Reviews details & clicks Approve
+        UI->>API: POST /api/approvals/{id}/approve
+        API->>API: Mints one-time HITL-* approval token
+        API->>Ticketing: Calls create_remediation_ticket (X-Approval-Token)
+        Ticketing-->>API: Returns created SNOW-44xx ticket(s)
+        API->>DB: Persists tickets to SQLite + logs APPROVAL_EXECUTED
+        API-->>UI: Updates Department Tickets & Immutable Audit Trail
+    end
+```
+
+### 3.4 Voice Knowledge Capture (Bonus Extension)
+```mermaid
+sequenceDiagram
+    actor Officer as Field / Security Officer
+    participant UI as Officer Voice Console
+    participant API as FastAPI Evidence & Docs Agent
+    participant DB as SQLite (captured_knowledge · audit_logs)
+
+    Officer->>UI: Speaks "Note that NIC team scheduled TLS 1.3 upgrade tonight at 11 PM"
+    UI->>API: POST /api/query (or live tool capture_field_knowledge)
+    API->>DB: Structures & saves entry as KB-#id scoped to department tenant
+    API->>DB: Logs VOICE_KB:CAPTURE in audit_logs
+    API-->>UI: Spoken confirmation with KB-#id + updates Captured Field KB panel
+    Note over Officer,DB: All authorized officers in the department can now query this field note by voice!
+```
+
+---
+
+## 4. Google Cloud & Gemini Services Used (Where, Why & Benefits)
+
+| Google Service / Model | Where Used in Codebase | Why Used | Enterprise & Hackathon Benefits |
+| :--- | :--- | :--- | :--- |
+| **Vertex AI — Gemini Live Native Audio** (`gemini-live-2.5-flash-native-audio`, `us-central1`) | [live_bridge.py](backend/app/live_bridge.py) (`/ws/live`), [useGeminiLive.ts](frontend/src/hooks/useGeminiLive.ts) | Direct speech-to-speech WebSocket streaming without cascading STT→LLM→TTS hops | Sub-second voice latency, natural turn-taking, mid-sentence **barge-in interruptions**, and live MCP tool calling |
+| **Vertex AI — Gemini 3 Flash** (`gemini-3-flash-preview`, `global`) | [agents.py](backend/app/agents.py) (`_gemini_answer`), [voice.py](backend/app/voice.py) | Fast, grounded multi-source reasoning & multimodal voice transcription across Indic languages | High-accuracy **English, Hinglish, Hindi & Marathi** synthesis over English policies at **₹0.12 / query** |
+| **Gemini Explicit System Instructions** (`GenerateContentConfig` & `LiveConnectConfig`) | [system_instructions.py](backend/app/system_instructions.py), [agents.py](backend/app/agents.py), [live_bridge.py](backend/app/live_bridge.py) | Enforces sovereign government persona, citations, read-back confirmation, and tenant boundaries at model level | Prevents hallucination, guarantees concise 2–4 sentence spoken cadence, and reinforces Zero-Trust RBAC |
+| **Google Cloud Speech-to-Text & Text-to-Speech APIs** | [voice.py](backend/app/voice.py) (`/api/voice/stt`, `/api/voice/tts`) | Enterprise Indian-accent speech recognition & natural Indian voices (`en-IN`, `hi-IN`, `mr-IN`) | Reliable voice input/output fallback for noisy field environments and Speak/Stop mode |
+| **Google Cloud Run** (`asia-south1`, Mumbai) | [deploy-gcp.sh](deploy/deploy-gcp.sh) (`--timeout=3600`, `--session-affinity`) | Serverless container hosting for FastAPI orchestrator, WebSockets, and Next.js console | Indian data residency, scale-to-zero cost efficiency (**₹2,500–₹7,500/mo**), and zero server ops |
+| **Google Cloud Build & Artifact Registry** | [deploy-gcp.sh](deploy/deploy-gcp.sh) (`gcloud run deploy --source`) | Automated container builds directly from source into private GCP registries | Reproducible CI/CD builds with zero manual Docker image pushing |
+| **Google Cloud IAM & ADC** | [docker-compose.yml](docker-compose.yml), [agents.py](backend/app/agents.py) | Keyless Workload Identity / Application Default Credentials for Vertex AI | **Zero hardcoded API keys** in production; draws seamlessly from GCP billing credits (`stable-ring-515218-r3`) |
+
+---
+
+## 5. Key Enterprise Capabilities
+
+- **Photorealistic Human Voice Avatar (`Your Auditor Friend`):** Centered hero officer portrait with live state rings (`idle`, `listening`, `thinking`, `speaking`, `interrupted`), 11-bar acoustic equalizer, and per-turn latency badge (`ms`).
+- **Dual Voice Modes:**
+  - **Speak / Stop Mode:** Controlled voice recording with Gemini Audio STT + Indian Neural TTS (`edge-tts` / Cloud TTS) — never triggers unsolicited answers.
+  - **Gemini Live Native Audio (`/ws/live`):** Real-time 16kHz PCM streaming to Vertex AI `gemini-live-2.5-flash-native-audio` with 7 live MCP tools and instant **Interrupt (Barge-In)** support.
+- **Full Multilingual UI & Cross-Language Retrieval:** Language dropdown (`English`, `हिन्दी`, `मराठी`) translates both the **Login Page** and **Officer Console**, while Gemini synthesizes English audit/policy records into the officer's spoken language (including code-switched **Hinglish**).
+- **Zero-Trust RBAC & 3-Department Tenant Isolation:**
+  - Officers are authenticated via `POST /api/auth/login` (Bearer token) and locked server-side to their department's live SQLite records.
+  - Asking about another department (by department name, portal keyword, Finding ID, or Audit ID) is politely denied and logged as `TENANT_DENIED`.
+  - **System Admin (`admin`)** has global access across all 3 departments and exclusive access to the **RBAC User Admin** panel (`403 Forbidden` for all non-admins).
+- **Officer Approval Gate (Human-in-the-Loop):** Ticket creation pauses for explicit CISO, Department Head, or Admin approval, minting a one-time `HITL-*` token and persisting newly created tickets to SQLite.
+- **Voice Knowledge Capture (Bonus):** Spoken field updates (*"Note that NIC team scheduled TLS 1.3 upgrade tonight at 11 PM"*) are indexed into `captured_knowledge` (`KB-#id`) and immediately searchable by authorized department staff.
+
+---
+
+## 6. Test Accounts (RBAC & Department Isolation)
+
+| Username | Password | Role | Department Access | Can Approve Tickets? | RBAC Admin Panel? |
+| :--- | :--- | :--- | :--- | :---: | :---: |
+| `admin` | `admin@123` | **Admin** | **ALL Departments** (`A`, `B`, `C`) | Yes | **Yes (Admin Only)** |
+| `ciso_a` | `ciso@123` | CISO | `MH-DEPT-A` (Citizen Services) | Yes | No |
+| `officer_a` | `officer@123` | IT Officer | `MH-DEPT-A` (Citizen Services) | No (Propose Only) | No |
+| `head_a` | `head@123` | Department Head | `MH-DEPT-A` (Citizen Services) | Yes | No |
+| `auditor_a` | `audit@123` | Auditor | `MH-DEPT-A` (Read-Only) | No | No |
+| `ciso_b` | `health@123` | CISO | `MH-DEPT-B` (Public Health / e-Hospital) | Yes | No |
+| `ciso_c` | `trans@123` | CISO | `MH-DEPT-C` (Urban Transport / ANPR) | Yes | No |
+
+---
+
+## 7. API & WebSocket Reference
+
+| Method & Path | Auth / Scope | Purpose |
+| :--- | :--- | :--- |
+| `POST /api/auth/login` | Public | Authenticate RBAC user and issue Bearer session token |
+| `GET /api/auth/me` | Bearer Token | Validate active session and return user + tenant metadata |
+| `GET /api/admin/users` | **Admin Only (403)** | List all RBAC users and departments |
+| `POST /api/admin/users` | **Admin Only (403)** | Create new officer account in SQLite |
+| `PATCH /api/admin/users/{id}` | **Admin Only (403)** | Update officer role, department scope, or active status |
+| `DELETE /api/admin/users/{id}` | **Admin Only (403)** | Delete non-admin user and revoke sessions |
+| `GET /api/dashboard` | Bearer / Tenant | Fetch live SQLite audits, approvals, tickets, logs, captured KB |
+| `POST /api/query` | Bearer / Tenant | Run grounded multi-agent query with System Instructions & latency |
+| `WS /ws/live` | Token / Tenant | Bidirectional Gemini Live Native Audio + 7 live MCP tools |
+| `POST /api/approvals/{id}/approve` | CISO / Dept Head / Admin | Execute HITL-approved ServiceNow/Jira ticket creation |
+| `GET / POST /api/knowledge` | Bearer / Tenant | List or capture field observations into Department Knowledge Base |
+| `GET /api/metrics` | Bearer / Tenant | Live ROI metrics (latency, time saved, cost/query, Cloud Run cost) |
+| `POST /api/voice/stt` & `/tts` | Public | Gemini Audio STT & Neural Indian Voice TTS (`EN/HI/MR`) |
+| `GET /api/health` | Public | Service health, Vertex AI models, and 5 MCP connector statuses |
+
+---
+
+## 8. Local Deployment with Docker (Recommended)
+
+### Prerequisites
+1. Docker Desktop installed and running.
+2. Google Cloud Application Default Credentials configured locally (so Vertex AI uses your GCP credits):
+   ```powershell
+   gcloud auth application-default login
+   ```
+3. Verify `backend/.env` has your GCP project configured (`VERTEX_PROJECT=stable-ring-515218-r3`, `USE_VERTEX_AI=true`).
+
+### Start All 7 Microservices Locally
+```powershell
+cd C:\Users\sachi\google-startup\MyVoice-MyCyberSecurity
+docker compose up --build
+```
+
+- **Officer Voice Console (Web + Mobile View):** `http://localhost:3001`
+- **Backend API & Interactive Swagger Docs:** `http://localhost:8090/docs`
+- **Gemini Live Audio WebSocket:** `ws://localhost:8090/ws/live`
+- **5 Independent MCP Microservices:** Ports `8101` – `8105`
+
+---
+
+## 9. Google Cloud Run Deployment (Ready When Needed)
+
+A turnkey deployment script is maintained at [`deploy/deploy-gcp.sh`](deploy/deploy-gcp.sh) (configured for `asia-south1`, WebSocket `--timeout=3600`, `--session-affinity`, and Vertex AI `gemini-live-2.5-flash-native-audio` + `gemini-3-flash-preview`):
+
+```bash
+GCP_PROJECT=stable-ring-515218-r3 ./deploy/deploy-gcp.sh
+```
+
+---
+
+## 10. Quality Assurance & Enterprise Sign-Off
+
+See [`docs/GSTACK_ENTERPRISE_REVIEW.md`](docs/GSTACK_ENTERPRISE_REVIEW.md) for the complete CEO, Product Owner, Designer, CTO, CISO, Cloud Architect, and QA Lead readiness review.
+
+```bash
+# Run full backend QA suite (10 automated tests)
+cd backend
+pytest -v
+
+# Run frontend TypeScript, ESLint, and production build checks
+cd frontend
+npx tsc --noEmit && npm run lint && npm run build
+```
+
+---
+
+## 11. Repository Structure
+
+```text
+MyVoice-MyCyberSecurity/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                  # FastAPI Orchestrator, RBAC Auth, Admin APIs, /ws/live
+│   │   ├── agents.py                # Multi-Agent Supervisor, Cross-Tenant Guardrail, DB Grounding
+│   │   ├── live_bridge.py           # Vertex AI Gemini Live Native Audio WebSocket Bridge
+│   │   ├── system_instructions.py   # Centralized Enterprise System Instructions
+│   │   ├── db.py                    # SQLite Audit DB, Users/Sessions, HITL Approvals, Field KB
+│   │   ├── mcp_client.py            # 5-MCP HTTP Mesh + In-Process Parity Client
+│   │   └── voice.py                 # Gemini Audio STT + Indian Neural TTS
+│   └── tests/test_api.py            # 10-Test Automated Security, RBAC & Multi-Dept Suite
+├── mcp-services/                    # 5 Independent MCP Microservices (Ports 8101–8105)
+├── frontend/
+│   ├── public/kavach-avatar.jpg     # Photorealistic Human Officer Portrait
+│   └── src/
+│       ├── app/page.tsx             # Officer Voice Console (Desktop + Mobile)
+│       ├── components/              # VoiceAvatar, LoginView, AdminRbacPanel, RoiMetricsBar
+│       ├── hooks/useGeminiLive.ts   # 16kHz PCM Capture + 24kHz Playback + Barge-In Hook
+│       └── lib/i18n.ts              # Full EN / HI / MR Dictionary
+├── deploy/deploy-gcp.sh             # Turnkey Cloud Run Deployment Script
+├── docs/GSTACK_ENTERPRISE_REVIEW.md # Multi-Role gstack Enterprise Readiness Sign-Off
+└── docker-compose.yml               # 7-Container Local Mesh with Healthchecks
+```

@@ -1,0 +1,97 @@
+services:
+  mcp-audit:
+    build:
+      context: ./mcp-services
+      args:
+        MCP_MODULE: mcp_audit:app
+    environment:
+      - PORT=8101
+    ports:
+      - "8101:8101"
+
+  mcp-vuln:
+    build:
+      context: ./mcp-services
+      args:
+        MCP_MODULE: mcp_vuln:app
+    environment:
+      - PORT=8102
+    ports:
+      - "8102:8102"
+
+  mcp-policy:
+    build:
+      context: ./mcp-services
+      args:
+        MCP_MODULE: mcp_policy:app
+    environment:
+      - PORT=8103
+    ports:
+      - "8103:8103"
+
+  mcp-gov-rbac:
+    build:
+      context: ./mcp-services
+      args:
+        MCP_MODULE: mcp_gov_rbac:app
+    environment:
+      - PORT=8104
+    ports:
+      - "8104:8104"
+
+  mcp-ticketing:
+    build:
+      context: ./mcp-services
+      args:
+        MCP_MODULE: mcp_ticketing:app
+    environment:
+      - PORT=8105
+    ports:
+      - "8105:8105"
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - ./backend/.env
+    environment:
+      - PORT=8080
+      - GOOGLE_APPLICATION_CREDENTIALS=/gcp/adc.json
+      - USE_VERTEX_AI=true
+      - VERTEX_LOCATION=global
+      - GEMINI_MODEL=gemini-3-flash-preview
+      - GEMINI_LIVE_LOCATION=us-central1
+      - GEMINI_LIVE_MODEL=gemini-live-2.5-flash-native-audio
+      - MCP_AUDIT_URL=http://mcp-audit:8101
+      - MCP_VULN_URL=http://mcp-vuln:8102
+      - MCP_POLICY_URL=http://mcp-policy:8103
+      - MCP_GOV_URL=http://mcp-gov-rbac:8104
+      - MCP_TICKETING_URL=http://mcp-ticketing:8105
+    volumes:
+      - ${APPDATA}/gcloud/application_default_credentials.json:/gcp/adc.json:ro
+    ports:
+      - "${BACKEND_PORT:-8090}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      - mcp-audit
+      - mcp-vuln
+      - mcp-policy
+      - mcp-gov-rbac
+      - mcp-ticketing
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8090}
+    ports:
+      - "${FRONTEND_PORT:-3001}:3000"
+    restart: unless-stopped
+    depends_on:
+      - backend
