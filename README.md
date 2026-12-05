@@ -14,7 +14,7 @@
 ## 1. Executive Summary & Problem Statement
 
 ### Target User & Physical Setting
-- **Users:** Government CISOs, Department Heads, State IT Officers, Empanelled Auditors (CERT-In / CISA), and System Administrators across State e-Governance departments (`MH-DEPT-A` Digital Citizen Services, `MH-DEPT-B` Public Health & e-Hospital, `MH-DEPT-C` Urban Transport & Smart Traffic).
+- **Users:** Government CISOs, Department Heads, IT Officers, Empanelled Auditors (CERT-In / CISA), and System Administrators across Government of India Ministries (`MEITY` Ministry of Electronics & IT, `MOHFW` Ministry of Health & Family Welfare, `MORTH` Ministry of Road Transport & Highways).
 - **Setting:** On the move — district review meetings, field inspections, server rooms, and regional offices where pausing to type English search queries across 5 disconnected security portals is impractical.
 
 ### Operational Friction Solved
@@ -110,21 +110,21 @@ sequenceDiagram
     DB-->>API: Returns user role, tenant_id, is_admin, can_approve
     API-->>UI: Issues Bearer token (stored in session)
 
-    alt Own Department Question (e.g., Dept A CISO asks about NC-14)
-        User->>UI: Asks question for MH-DEPT-A
-        UI->>API: POST /api/query (Authorization: Bearer token)
-        API->>DB: Fetches ONLY MH-DEPT-A rows + logs audit event
+    alt Own Ministry Question (e.g., MeitY CISO asks about NC-14)
+        User->>UI: Asks question for MEITY
+        UI->>API: POST /api/query (X-API-Key + Authorization: Bearer token)
+        API->>DB: Fetches ONLY MEITY rows + logs audit event + meters AI/GCP cost
         API-->>UI: Grounded spoken & visual response
-    else Cross-Department Attempt (e.g., Dept A CISO asks about Dept B / NC-B04)
-        User->>UI: Asks about e-Hospital / MH-DEPT-B
-        UI->>API: POST /api/query (Authorization: Bearer token)
+    else Cross-Ministry Attempt (e.g., MeitY CISO asks about MoHFW / NC-B04)
+        User->>UI: Asks about e-Hospital / MOHFW
+        UI->>API: POST /api/query (X-API-Key + Authorization: Bearer token)
         API->>DB: Logs TENANT_DENIED in immutable audit_logs
-        API-->>UI: Politely denies access citing Zero-Trust Tenant Isolation
+        API-->>UI: Politely denies access citing Zero-Trust Ministry Isolation
     else System Admin (admin)
-        User->>UI: Opens "RBAC User Admin" tab or queries Dept A / B / C
+        User->>UI: Opens "RBAC User Admin" tab or queries MEITY / MOHFW / MORTH
         UI->>API: GET/POST/PATCH/DELETE /api/admin/users (403 for non-admins)
-        API->>DB: Manages users & reads audits across ALL departments
-        API-->>UI: Full multi-department visibility & RBAC management
+        API->>DB: Manages users & reads audits across ALL ministries
+        API-->>UI: Full multi-ministry visibility & RBAC management
     end
 ```
 
@@ -201,21 +201,22 @@ sequenceDiagram
   - Asking about another department (by department name, portal keyword, Finding ID, or Audit ID) is politely denied and logged as `TENANT_DENIED`.
   - **System Admin (`admin`)** has global access across all 3 departments and exclusive access to the **RBAC User Admin** panel (`403 Forbidden` for all non-admins).
 - **Officer Approval Gate (Human-in-the-Loop):** Ticket creation pauses for explicit CISO, Department Head, or Admin approval, minting a one-time `HITL-*` token and persisting newly created tickets to SQLite.
-- **Voice Knowledge Capture (Bonus):** Spoken field updates (*"Note that NIC team scheduled TLS 1.3 upgrade tonight at 11 PM"*) are indexed into `captured_knowledge` (`KB-#id`) and immediately searchable by authorized department staff.
+- **Voice Knowledge Capture (Bonus):** Spoken field updates (*"Note that NIC team scheduled TLS 1.3 upgrade tonight at 11 PM"*) are indexed into `captured_knowledge` (`KB-#id`) and immediately searchable by authorized ministry staff.
+- **Live AI & GCP Cost Summary ([CostSummaryCard.tsx](frontend/src/components/CostSummaryCard.tsx)):** Real-time SQLite-persisted cost telemetry table in the Left Sidebar metering actual **Questions Answered**, **Avg AI Cost / Question** (Vertex AI Gemini `usage_metadata` at `$1 = ₹93`), **Avg GCP Services / Question** (Cloud Run compute + Cloud TTS Chirp 3 HD), **Total GCP + AI Cost (`₹ INR` & `$ USD`)**, **Tokens Used Overall (In/Out)**, and **Avg Tokens / Session**.
 
 ---
 
-## 6. Test Accounts (RBAC & Department Isolation)
+## 6. Test Accounts (RBAC & Government of India Ministry Isolation)
 
-| Username | Password | Role | Department Access | Can Approve Tickets? | RBAC Admin Panel? |
+| Username | Password | Role | Ministry Access | Can Approve Tickets? | RBAC Admin Panel? |
 | :--- | :--- | :--- | :--- | :---: | :---: |
-| `admin` | `admin@123` | **Admin** | **ALL Departments** (`A`, `B`, `C`) | Yes | **Yes (Admin Only)** |
-| `ciso_a` | `ciso@123` | CISO | `MH-DEPT-A` (Citizen Services) | Yes | No |
-| `officer_a` | `officer@123` | IT Officer | `MH-DEPT-A` (Citizen Services) | No (Propose Only) | No |
-| `head_a` | `head@123` | Department Head | `MH-DEPT-A` (Citizen Services) | Yes | No |
-| `auditor_a` | `audit@123` | Auditor | `MH-DEPT-A` (Read-Only) | No | No |
-| `ciso_b` | `health@123` | CISO | `MH-DEPT-B` (Public Health / e-Hospital) | Yes | No |
-| `ciso_c` | `trans@123` | CISO | `MH-DEPT-C` (Urban Transport / ANPR) | Yes | No |
+| `admin` | `admin@123` | **Admin** | **ALL Ministries** (`MEITY`, `MOHFW`, `MORTH`) | Yes | **Yes (Admin Only)** |
+| `ciso_meity` | `ciso@123` | CISO | `MEITY` (Electronics & IT) | Yes | No |
+| `officer_meity` | `officer@123` | IT Officer | `MEITY` (Electronics & IT) | No (Propose Only) | No |
+| `head_meity` | `head@123` | Department Head | `MEITY` (Electronics & IT) | Yes | No |
+| `auditor_meity` | `audit@123` | Auditor | `MEITY` (Read-Only) | No | No |
+| `ciso_mohfw` | `health@123` | CISO | `MOHFW` (Health & e-Hospital) | Yes | No |
+| `ciso_morth` | `trans@123` | CISO | `MORTH` (Road Transport & Highways) | Yes | No |
 
 ---
 
@@ -315,10 +316,10 @@ MyVoice-MyCyberSecurity/
 │   ├── public/kavach-avatar.jpg     # Photorealistic Human Officer Portrait
 │   └── src/
 │       ├── app/page.tsx             # Officer Voice Console (Desktop + Mobile)
-│       ├── components/              # VoiceAvatar, LoginView, AdminRbacPanel, RoiMetricsBar
+│       ├── components/              # VoiceAvatar, LoginView, AdminRbacPanel, RoiMetricsBar, CostSummaryCard
 │       ├── hooks/useGeminiLive.ts   # 16kHz PCM Capture + 24kHz Playback + Barge-In Hook
-│       └── lib/i18n.ts              # Full EN / HI / MR Dictionary
-├── deploy/deploy-gcp.sh             # Turnkey Cloud Run Deployment Script
+│       └── lib/                     # i18n.ts (EN / HI / MR) & apiHeaders.ts (X-API-Key + Bearer)
+├── deploy/deploy-gcp.ps1            # Hardened Cloud Run Deploy (--max-instances=2, X-API-Key, CORS)
 ├── docs/GSTACK_ENTERPRISE_REVIEW.md # Multi-Role gstack Enterprise Readiness Sign-Off
 └── docker-compose.yml               # 7-Container Local Mesh with Healthchecks
 ```

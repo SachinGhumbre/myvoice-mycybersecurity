@@ -1,4 +1,7 @@
-# gstack Enterprise Readiness Review — MyVoice MyCyberSecurity v2.1
+# gstack Enterprise Readiness Review — MyVoice MyCyberSecurity v2.2 (Live on Cloud Run Mumbai)
+
+> **Live Web Voice Console:** https://myvoice-frontend-xwf5yfdaoq-el.a.run.app  
+> **Live Backend API & Security Guardrails:** https://myvoice-backend-xwf5yfdaoq-el.a.run.app/api/health
 
 This document records the complete multi-role **gstack Enterprise Sprint Review** (all phases completed **except live GCP deployment**, which is intentionally deferred until user sign-off).
 
@@ -48,7 +51,8 @@ This document records the complete multi-role **gstack Enterprise Sprint Review*
 
 ## 5. CISO & Security Architecture Review
 - **Zero-Trust RBAC & Strict 3-Department Tenant Isolation:**
-  - Server-side Bearer token authentication (`Authorization: Bearer <token>`) locks non-admin users to their verified `tenant_id` (`MH-DEPT-A`, `MH-DEPT-B`, `MH-DEPT-C`).
+  - Server-side Bearer token authentication (`Authorization: Bearer <token>`) + mandatory `X-API-Key` locks non-admin users to their verified Ministry `tenant_id` (`MEITY`, `MOHFW`, `MORTH`).
+  - DDoS & cost guardrails (`security.py`): per-IP sliding-window rate limits, strict Cloud Run CORS, payload size caps, max `4` concurrent `/ws/live` WebSockets, daily AI/TTS caps with ₹0 fallback, Cloud Run `--max-instances=2`, and real-time SQLite-persisted `Live Cost Summary` (`CostSummaryCard.tsx`).
   - Cross-department queries (by department name, portal keyword, Finding ID, or Audit ID) are politely denied and permanently logged (`TENANT_DENIED`).
   - System Admin (`admin`) has audited global access across all departments and exclusive access to `/api/admin/*` (`403 Forbidden` enforced for non-admins).
 - **Write-Action Safety:** `mcp-ticketing` write operations require a one-time `HITL-*` approval token minted only after CISO, Department Head, or Admin sign-off.

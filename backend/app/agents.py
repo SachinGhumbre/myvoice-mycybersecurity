@@ -192,14 +192,17 @@ def _gemini_answer(
                     if want_steps_json:
                         try:
                             parsed = json.loads(txt)
-                            ans = str(parsed.get("spoken_answer", "")).strip()
-                            loc_steps = parsed.get("remediation_steps")
-                            if ans:
-                                return (
-                                    ans,
-                                    loc_steps if isinstance(loc_steps, list) and loc_steps else None,
-                                    f"{provider_tag}:{model_name}",
-                                )
+                            if isinstance(parsed, list) and parsed:
+                                parsed = parsed[0]
+                            if isinstance(parsed, dict):
+                                ans = str(parsed.get("spoken_answer", "")).strip()
+                                loc_steps = parsed.get("remediation_steps")
+                                if ans:
+                                    return (
+                                        ans,
+                                        loc_steps if isinstance(loc_steps, list) and loc_steps else None,
+                                        f"{provider_tag}:{model_name}",
+                                    )
                         except Exception:
                             pass
                     return txt, None, f"{provider_tag}:{model_name}"

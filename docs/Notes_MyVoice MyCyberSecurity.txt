@@ -87,6 +87,5 @@ Your Voice. Your Cybersecurity. Your Control.
 - Feedback from the Google team
 Strong, security-first multi-agent assistant for government CISOs and auditors with strict RBAC, read-only connectors, and officer-approved ticketing. For the next phase, upgrade from separate STT/TTS pipelines to native Gemini Live audio for lower latency and mid-sentence interruptions, and add clear deployment cost and time-saved metrics.
 
-$env:GEMINI_API_KEY = "AQ.Ab8RN6JpC0_yzpjD5wNz04I0gTcbjD1E3644yatrWzRS3ykD5A"
 $env:GSTACK_DESIGN_PROVIDER = "gemini"
 

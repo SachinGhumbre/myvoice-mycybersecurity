@@ -57,7 +57,9 @@ Government cybersecurity and audit information is scattered across disconnected 
 
 ## 3. Security & Governance Design Principles
 1. **Explicit Connector Registry:** Each department explicitly connects approved MCP endpoints—no unrestricted access.
-2. **Identity-Scoped RBAC:** Logged-in user's role (`CISO`, `IT Officer`, `Dept Head`, `Auditor`, `Tech Lead`) & tenant (`MH-DEPT-A`, `MH-DEPT-B`) are passed on every MCP call; cross-tenant requests are hard-denied (`403`) and logged.
+2. **Identity-Scoped RBAC:** Logged-in user's role (`Admin`, `CISO`, `IT Officer`, `Department Head`, `Auditor`) & Ministry tenant (`MEITY`, `MOHFW`, `MORTH`) are passed on every MCP call; cross-ministry requests are hard-denied (`403`) and logged.
+3. **Enterprise DDoS & Cost Guardrails (`security.py`):** Mandatory `X-API-Key` on `/api/*` & `/ws/live`, strict CORS locked to Cloud Run frontend, per-IP sliding-window rate limits (`120/min` general, `35/min` AI, `20/min` login), daily global Gemini/TTS cost caps (`600/day` with ₹0 fallback), max `4` concurrent WebSockets, and Cloud Run `--max-instances=2`.
+4. **Live Cost Telemetry (`CostSummaryCard.tsx`):** SQLite-persisted metering of questions answered, Vertex AI tokens, Gemini AI cost, Cloud Run/TTS cost, and avg tokens per session in ₹ INR & $ USD (`$1 = ₹93`).
 3. **Read-Only First:** MCP query tools only execute scoped read-only lookups; no raw SQL or master credentials exist.
 4. **Officer Approval Gate (HITL):** Write tools (`create_remediation_ticket`, `escalate_overdue_nc`) return a structured `pending_approval` proposal—execution occurs **only** after explicit officer click/voice confirmation (`POST /api/approvals/{id}/approve`).
 5. **Zero Guesswork / Grounded Citations:** Every spoken & written answer cites exact finding IDs, policy clauses (e.g., `CERT-In Sec 4.2`, `MeitY GIGW 3.0`), and source MCP server names.
