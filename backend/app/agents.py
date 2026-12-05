@@ -25,6 +25,7 @@ from .db import (
     list_captured_knowledge,
     log_audit_event,
 )
+from .live_bridge import record_usage_metadata
 from .mcp_client import call_mcp_tool
 from .system_instructions import build_system_instruction
 
@@ -42,8 +43,8 @@ def invalidate_query_cache() -> None:
 
 
 def _get_genai_client():
-    """Return a cached Google GenAI client using Vertex AI (draws from GCP Hackathon Credits)
-    or Gemini API Key if configured."""
+    """Return a cached Google GenAI client using Vertex AI ADC, Vertex AI Express API key,
+    or Gemini Developer API Key."""
     global _CACHED_GENAI
     if _CACHED_GENAI is not None:
         return _CACHED_GENAI
@@ -53,11 +54,20 @@ def _get_genai_client():
     vertex_project = os.getenv("VERTEX_PROJECT", os.getenv("GOOGLE_CLOUD_PROJECT", "")).strip()
     vertex_location = os.getenv("VERTEX_LOCATION", os.getenv("GOOGLE_CLOUD_REGION", "global")).strip()
     if vertex_project and (os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or os.getenv("K_SERVICE") or os.getenv("USE_VERTEX_AI", "").lower() == "true"):
-        _CACHED_GENAI = (genai.Client(vertexai=True, project=vertex_project, location=vertex_location), f"vertex-ai ({vertex_project})")
-        return _CACHED_GENAI
+        try:
+            _CACHED_GENAI = (genai.Client(vertexai=True, project=vertex_project, location=vertex_location), f"vertex-ai ({vertex_project})")
+            return _CACHED_GENAI
+        except Exception:
+            pass
 
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if api_key:
+    api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if api_key and len(api_key) > 12:
+        if api_key.startswith("AQ.") or len(api_key) > 45:
+            try:
+                _CACHED_GENAI = (genai.Client(vertexai=True, api_key=api_key), "vertex-ai-express")
+                return _CACHED_GENAI
+            except Exception:
+                pass
         _CACHED_GENAI = (genai.Client(api_key=api_key), "gemini-api")
         return _CACHED_GENAI
     return None, "deterministic-grounded"
@@ -163,29 +173,38 @@ def _gemini_answer(
         }
         if want_steps_json:
             cfg_kwargs["response_mime_type"] = "application/json"
-        if "gemini-3" in model_name:
-            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level="minimal")
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=types.GenerateContentConfig(**cfg_kwargs),
-        )
-        txt = (resp.text or "").strip()
-        if txt:
-            if want_steps_json:
-                try:
-                    parsed = json.loads(txt)
-                    ans = str(parsed.get("spoken_answer", "")).strip()
-                    loc_steps = parsed.get("remediation_steps")
-                    if ans:
-                        return (
-                            ans,
-                            loc_steps if isinstance(loc_steps, list) and loc_steps else None,
-                            f"{provider_tag}:{model_name}",
-                        )
-                except Exception:
-                    pass
-            return txt, None, f"{provider_tag}:{model_name}"
+        configured_model = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+        for model_name in dict.fromkeys([configured_model, "gemini-3-flash-preview", "gemini-2.5-flash"]):
+            try:
+                run_cfg = dict(cfg_kwargs)
+                if "gemini-3" in model_name:
+                    run_cfg["thinking_config"] = types.ThinkingConfig(thinking_level="minimal")
+                else:
+                    run_cfg.pop("thinking_config", None)
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(**run_cfg),
+                )
+                record_usage_metadata(getattr(resp, "usage_metadata", None))
+                txt = (resp.text or "").strip()
+                if txt:
+                    if want_steps_json:
+                        try:
+                            parsed = json.loads(txt)
+                            ans = str(parsed.get("spoken_answer", "")).strip()
+                            loc_steps = parsed.get("remediation_steps")
+                            if ans:
+                                return (
+                                    ans,
+                                    loc_steps if isinstance(loc_steps, list) and loc_steps else None,
+                                    f"{provider_tag}:{model_name}",
+                                )
+                        except Exception:
+                            pass
+                    return txt, None, f"{provider_tag}:{model_name}"
+            except Exception:
+                continue
     except Exception:
         pass
     return None, None, "deterministic-grounded"
@@ -240,9 +259,9 @@ def _detect_intent(query: str) -> str:
         "ऑडिटर", "रोल मैट्रिक्स", "रोल मॅट्रिक्स", "कोण", "सिस्टम"
     ]):
         return "governance"
-    # Compliance matrix & policies
+    # Compliance matrix & policies (keep 'meity gigw' rather than bare 'meity', since MeitY is a Ministry!)
     if any(k in q for k in [
-        "compliance", "policy", "policies", "standard", "cert-in", "meity", "gigw", "dpdp", "iso",
+        "compliance", "policy", "policies", "standard", "cert-in", "meity gigw", "gigw", "dpdp", "iso",
         "अनुपालन", "नीति", "मानक", "धोरण", "मॅट्रिक्स"
     ]):
         return "compliance"
@@ -259,7 +278,7 @@ def _detect_intent(query: str) -> str:
 
 
 def _extract_nc_id(query: str) -> str | None:
-    m = re.search(r"\b(nc[- ]?(?:[bc])?\d+)\b", query, re.IGNORECASE)
+    m = re.search(r"\b(nc[- ]?(?:[bcht])?\d+)\b", query, re.IGNORECASE)
     if m:
         raw = m.group(1).upper().replace(" ", "-")
         if "-" not in raw:
@@ -269,7 +288,7 @@ def _extract_nc_id(query: str) -> str | None:
 
 
 def _extract_audit_id(query: str) -> str | None:
-    m = re.search(r"\b(aud-\d{4}-[abc]\d+)\b", query, re.IGNORECASE)
+    m = re.search(r"\b(aud-\d{4}-[a-z]+-\d+)\b", query, re.IGNORECASE)
     return m.group(1).upper() if m else None
 
 
@@ -298,6 +317,7 @@ async def run_supervisor_query(
     user_role: str,
     lang: str = "en",
     history: list[dict[str, str]] | None = None,
+    allow_paid_ai: bool = True,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     lang = _detect_query_lang(query, lang)
@@ -324,9 +344,9 @@ async def run_supervisor_query(
         cur_name = TENANTS.get(tenant_id, {}).get("short_name", tenant_id)
         qid = log_audit_event(tenant_id, user_name, user_role, "TENANT_DENIED", query, ["Supervisor Guardrail"], [f"BLOCKED: {tenant_id} -> {target_other}"], status="DENIED")
         msg = {
-            "en": f"I apologize, {user_name}, but I cannot access records for {other_name} ({target_other}). Under Zero-Trust Tenant Isolation Policy, your account is authorized strictly for {cur_name} ({tenant_id}). This attempt has been politely logged in Audit Trail #{qid}.",
-            "hi": f"क्षमा करें {user_name}, मैं {other_name} ({target_other}) का डेटा नहीं दिखा सकता। ज़ीरो-ट्रस्ट टेनेंट आइसोलेशन नीति के तहत आपका खाता केवल {cur_name} ({tenant_id}) के लिए अधिकृत है (ऑडिट लॉग #{qid})।",
-            "mr": f"माफ करा {user_name}, मी {other_name} ({target_other}) ची माहिती दाखवू शकत नाही. झिरो-ट्रस्ट टेनंट आयसोलेशन धोरणानुसार तुमचे खाते फक्त {cur_name} ({tenant_id}) साठी अधिकृत आहे (ऑडिट लॉग #{qid}).",
+            "en": f"I apologize, but I cannot access records for {other_name} ({target_other}). Under Zero-Trust Ministry Isolation Policy, this session is authorized strictly for {cur_name} ({tenant_id}). This attempt has been logged in Audit Trail #{qid}.",
+            "hi": f"क्षमा करें, मैं {other_name} ({target_other}) का डेटा नहीं दिखा सकता। ज़ीरो-ट्रस्ट मंत्रालय आइसोलेशन नीति के तहत यह सत्र केवल {cur_name} ({tenant_id}) के लिए अधिकृत है (ऑडिट लॉग #{qid})।",
+            "mr": f"माफ करा, मी {other_name} ({target_other}) ची माहिती दाखवू शकत नाही. झिरो-ट्रस्ट मंत्रालय आयसोलेशन धोरणानुसार हे सत्र फक्त {cur_name} ({tenant_id}) साठी अधिकृत आहे (ऑडिट लॉग #{qid}).",
         }.get(lang, f"Access denied: your session is scoped strictly to {tenant_id} (Audit Log #{qid}).")
         return {
             "query_id": qid,
@@ -472,7 +492,7 @@ async def run_supervisor_query(
     db_tix = db_list_tickets(scope_for_db) or r_tix["data"]["tickets"]
 
     mcp_bundle = {
-        "department": "ALL DEPARTMENTS (MH-DEPT-A, MH-DEPT-B, MH-DEPT-C)" if scope_for_db == "ALL" else TENANTS.get(tenant_id, {}).get("name", tenant_id),
+        "ministry": "ALL GOVERNMENT OF INDIA MINISTRIES (MeitY, MoHFW, MoRTH)" if scope_for_db == "ALL" else TENANTS.get(tenant_id, {}).get("name", tenant_id),
         "audits": db_audits,
         "open_findings_summary": {
             "total_open": len(db_findings),
@@ -682,11 +702,14 @@ async def run_supervisor_query(
             hit["engine"] = f"{hit['engine']} (cached)"
             return hit
 
-    # ALWAYS prefer real Gemini Flash grounded reasoning with explicit system instructions & minimal thinking!
-    gem_txt, loc_steps, engine = _gemini_answer(
-        query, mcp_bundle, lang, tenant_id, user_name, user_role,
-        intent=intent, matched_finding=matched_finding, remediation_steps=remediation_steps, history=history,
-    )
+    # ALWAYS prefer real Gemini Flash grounded reasoning unless daily/hourly paid quota is capped
+    if allow_paid_ai:
+        gem_txt, loc_steps, engine = _gemini_answer(
+            query, mcp_bundle, lang, tenant_id, user_name, user_role,
+            intent=intent, matched_finding=matched_finding, remediation_steps=remediation_steps, history=history,
+        )
+    else:
+        gem_txt, loc_steps, engine = None, None, "deterministic-grounded (quota-protected)"
     spoken = gem_txt or fallback.get(lang, fallback["en"])
     if loc_steps:
         remediation_steps = loc_steps

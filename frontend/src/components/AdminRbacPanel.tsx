@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { buildApiHeaders } from "@/lib/apiHeaders";
 import type { AuthUser } from "@/components/LoginView";
 
 interface DepartmentOption {
@@ -32,14 +33,14 @@ export function AdminRbacPanel({ apiBase, token }: AdminRbacPanelProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("pass@123");
   const [role, setRole] = useState("CISO");
-  const [tenantId, setTenantId] = useState("MH-DEPT-A");
+  const [tenantId, setTenantId] = useState("MEITY");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
     try {
       const r = await fetch(`${apiBase}/api/admin/users`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: buildApiHeaders({ token }),
       });
       if (!r.ok) {
         setErr("Admin access denied.");
@@ -64,10 +65,7 @@ export function AdminRbacPanel({ apiBase, token }: AdminRbacPanelProps) {
     try {
       const res = await fetch(`${apiBase}/api/admin/users`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildApiHeaders({ token, json: true }),
         body: JSON.stringify({
           username,
           password,
@@ -99,10 +97,7 @@ export function AdminRbacPanel({ apiBase, token }: AdminRbacPanelProps) {
     try {
       const res = await fetch(`${apiBase}/api/admin/users/${userId}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildApiHeaders({ token, json: true }),
         body: JSON.stringify(patch),
       });
       if (!res.ok) {
@@ -123,7 +118,7 @@ export function AdminRbacPanel({ apiBase, token }: AdminRbacPanelProps) {
     try {
       const res = await fetch(`${apiBase}/api/admin/users/${u.id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: buildApiHeaders({ token }),
       });
       if (!res.ok) {
         const d = await res.json();
@@ -147,7 +142,7 @@ export function AdminRbacPanel({ apiBase, token }: AdminRbacPanelProps) {
               RBAC User &amp; Department Admin Management ({users.length})
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              Admin-Only Governance Panel. Manage government officers, assign department tenant boundaries (MH-DEPT-A / B / C), and control HITL approval permissions.
+              Admin-Only Governance Panel. Manage Government of India officers, assign Ministry tenant boundaries (MeitY / MoHFW / MoRTH), and control HITL approval permissions.
             </p>
           </div>
           <button

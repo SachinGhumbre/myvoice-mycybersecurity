@@ -13,8 +13,9 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 _MCP_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-services"))
@@ -24,6 +25,26 @@ if _MCP_DIR not in sys.path:
 from common.sample_data import PERSONAS, TENANTS
 
 from .agents import invalidate_query_cache, run_supervisor_query
+from .security import (
+    AI_RATE_LIMITER,
+    AUTH_RATE_LIMITER,
+    DAILY_GEMINI_QUOTA,
+    DAILY_TTS_QUOTA,
+    GENERAL_RATE_LIMITER,
+    HOURLY_AI_IP_QUOTA,
+    HOURLY_TTS_IP_QUOTA,
+    LIVE_WS_LIMITER,
+    MAX_AUDIO_BYTES,
+    MAX_JSON_BODY_BYTES,
+    MAX_QUERY_CHARS,
+    MAX_TTS_CHARS,
+    VOICE_RATE_LIMITER,
+    get_allowed_origins,
+    get_client_ip,
+    guardrail_status,
+    validate_audio_upload,
+    verify_api_key_value,
+)
 from .db import (
     DEFAULT_DEMO_USERS,
     authenticate_user,
@@ -35,6 +56,7 @@ from .db import (
     db_save_ticket,
     delete_user,
     get_approval,
+    get_cost_summary,
     get_user_by_token,
     init_db,
     list_approvals,
@@ -42,10 +64,11 @@ from .db import (
     list_captured_knowledge,
     list_users,
     log_audit_event,
+    record_cost_event,
     update_approval_decision,
     update_user,
 )
-from .live_bridge import handle_gemini_live_ws
+from .live_bridge import USAGE_TRACKER, handle_gemini_live_ws
 from .mcp_client import call_mcp_tool, get_connector_statuses
 from .system_instructions import build_system_instruction
 from .voice import cloud_voice_available, synthesize_speech_async, transcribe_audio
@@ -83,22 +106,51 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_ALLOWED_ORIGINS = get_allowed_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_origin_regex=r"^https://myvoice-frontend-[a-z0-9-]+\.a\.run\.app$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
 
 
 @app.middleware("http")
-async def enterprise_security_headers(request, call_next):
+async def enterprise_security_middleware(request: Request, call_next):
+    path = request.url.path
+    # 1. Payload size guard (prevents memory-exhaustion DDoS)
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit():
+        limit = MAX_AUDIO_BYTES + 1024 * 1024 if path.startswith("/api/voice/stt") else MAX_JSON_BODY_BYTES
+        if int(content_length) > limit:
+            return JSONResponse(status_code=413, content={"detail": "Request payload too large."})
+
+    # 2. General per-IP DDoS rate limiting (skip CORS preflight & health probe)
+    if request.method != "OPTIONS" and path != "/api/health":
+        client_ip = get_client_ip(request)
+        try:
+            GENERAL_RATE_LIMITER.check(client_ip)
+        except HTTPException as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers or {},
+            )
+
+    # 3. Optional X-API-Key gate on all /api/* routes (exempt /api/health & CORS preflight)
+    if request.method != "OPTIONS" and path.startswith("/api/") and path != "/api/health":
+        if not verify_api_key_value(request.headers.get("x-api-key")):
+            return JSONResponse(status_code=401, content={"detail": "Invalid or missing X-API-Key."})
+
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    if request.url.path.startswith(("/api/auth", "/api/admin")):
+    response.headers["Permissions-Policy"] = "geolocation=(), camera=(), payment=()"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if path.startswith(("/api/auth", "/api/admin")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -151,7 +203,7 @@ class UpdateUserRequest(BaseModel):
 
 class QueryRequest(BaseModel):
     query: str
-    tenant_id: str = "MH-DEPT-A"
+    tenant_id: str = "MEITY"
     user_name: str = "Rajesh Kulkarni"
     user_role: str = "CISO"
     lang: str = "en"
@@ -161,7 +213,7 @@ class QueryRequest(BaseModel):
 class ApprovalDecisionRequest(BaseModel):
     decided_by: str = "Rajesh Kulkarni"
     decided_role: str = "CISO"
-    tenant_id: str = "MH-DEPT-A"
+    tenant_id: str = "MEITY"
 
 
 class TTSRequest(BaseModel):
@@ -170,7 +222,7 @@ class TTSRequest(BaseModel):
 
 
 class KnowledgeCaptureRequest(BaseModel):
-    tenant_id: str = "MH-DEPT-A"
+    tenant_id: str = "MEITY"
     author_name: str = "Rajesh Kulkarni"
     author_role: str = "CISO"
     title: str
@@ -201,7 +253,8 @@ def get_demo_accounts():
 
 
 @app.post("/api/auth/login")
-def post_login(req: LoginRequest):
+def post_login(req: LoginRequest, request: Request):
+    AUTH_RATE_LIMITER.check(get_client_ip(request))
     res = authenticate_user(req.username, req.password)
     if not res:
         raise HTTPException(status_code=401, detail="Invalid username or password, or account disabled.")
@@ -333,12 +386,13 @@ async def health():
         "cloud_voice_configured": cloud_voice_available(),
         "mcp_connectors_online": sum(1 for c in connectors if c["healthy"]),
         "mcp_connectors_total": len(connectors),
+        "security_guardrails": guardrail_status(),
     }
 
 
 @app.get("/api/system-instruction")
 def get_system_instruction(
-    tenant_id: str = "MH-DEPT-A",
+    tenant_id: str = "MEITY",
     user_name: str = "Rajesh Kulkarni",
     user_role: str = "CISO",
     lang: str = "en",
@@ -354,18 +408,20 @@ def get_system_instruction(
 
 
 @app.get("/api/metrics")
-def get_roi_metrics(tenant_id: str = "MH-DEPT-A", authorization: str | None = Header(default=None)):
+def get_roi_metrics(tenant_id: str = "MEITY", authorization: str | None = Header(default=None)):
     user = _resolve_auth_user(authorization)
     eff_tenant = user["tenant_id"] if user else tenant_id
-    logs = list_audit_logs(eff_tenant, limit=500)
     kb_items = list_captured_knowledge(eff_tenant, limit=100)
-    avg_ms = round(sum(_LATENCY_SAMPLES_MS) / len(_LATENCY_SAMPLES_MS)) if _LATENCY_SAMPLES_MS else 620
+    cost_summary = get_cost_summary()
+    questions = cost_summary["total_questions_answered"]
+    avg_ms = round(sum(_LATENCY_SAMPLES_MS) / len(_LATENCY_SAMPLES_MS)) if _LATENCY_SAMPLES_MS else 0
     manual_mins_per_query = 18.0
     ai_mins_per_query = 0.25
-    minutes_saved_total = round(len(logs) * (manual_mins_per_query - ai_mins_per_query), 1)
+    minutes_saved_total = round(questions * (manual_mins_per_query - ai_mins_per_query), 1)
+    measured_cost = cost_summary["avg_combined_cost_per_question_inr"]
     return {
         "tenant_id": eff_tenant,
-        "queries_resolved": len(logs),
+        "queries_resolved": questions,
         "knowledge_captured": len(kb_items),
         "avg_latency_ms": avg_ms,
         "live_audio_target_ms": 480,
@@ -373,12 +429,17 @@ def get_roi_metrics(tenant_id: str = "MH-DEPT-A", authorization: str | None = He
         "ai_resolution_seconds": 15,
         "minutes_saved_total": minutes_saved_total,
         "time_reduction_pct": 98.6,
-        "cost_per_query_inr": 0.12,
+        "cost_per_query_inr": measured_cost,
+        "measured_cost_per_query_inr": measured_cost,
+        "live_tokens_total": cost_summary["total_tokens_used"],
+        "live_turns_metered": questions,
+        "usage_source": "vertex-usage-metadata" if cost_summary["total_tokens_used"] > 0 else "live-metered",
         "manual_cost_per_query_inr": 450,
         "monthly_cloud_run_cost_inr": "₹2,500 – ₹7,500",
         "grounding_accuracy_pct": 100,
         "task_completion_rate_pct": 96.4,
         "languages_supported": ["English", "Hinglish", "हिन्दी (Hindi)", "मराठी (Marathi)"],
+        "cost_summary": cost_summary,
     }
 
 
@@ -394,7 +455,7 @@ async def get_connectors():
 
 @app.get("/api/dashboard")
 async def get_dashboard(
-    tenant_id: str = "MH-DEPT-A",
+    tenant_id: str = "MEITY",
     user_role: str = "CISO",
     authorization: str | None = Header(default=None),
 ):
@@ -424,7 +485,9 @@ async def get_dashboard(
 
 
 @app.post("/api/query")
-async def post_query(req: QueryRequest, authorization: str | None = Header(default=None)):
+async def post_query(req: QueryRequest, request: Request, authorization: str | None = Header(default=None)):
+    client_ip = get_client_ip(request)
+    AI_RATE_LIMITER.check(client_ip)
     user = _resolve_auth_user(authorization)
     eff_tenant = user["tenant_id"] if user else req.tenant_id
     eff_name = user["name"] if user else req.user_name
@@ -433,6 +496,9 @@ async def post_query(req: QueryRequest, authorization: str | None = Header(defau
         raise HTTPException(status_code=403, detail="Unauthorized tenant")
     if not req.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
+    if len(req.query) > MAX_QUERY_CHARS:
+        raise HTTPException(status_code=400, detail=f"Query exceeds maximum length ({MAX_QUERY_CHARS} chars).")
+    allow_paid_ai = HOURLY_AI_IP_QUOTA.allow(client_ip) and DAILY_GEMINI_QUOTA.allow()
     res = await run_supervisor_query(
         query=req.query.strip(),
         tenant_id=eff_tenant,
@@ -440,16 +506,24 @@ async def post_query(req: QueryRequest, authorization: str | None = Header(defau
         user_role=eff_role,
         lang=req.lang,
         history=req.history,
+        allow_paid_ai=allow_paid_ai,
     )
     if isinstance(res.get("latency_ms"), (int, float)):
-        _LATENCY_SAMPLES_MS.append(int(res["latency_ms"]))
+        lat_ms = int(res["latency_ms"])
+        _LATENCY_SAMPLES_MS.append(lat_ms)
         if len(_LATENCY_SAMPLES_MS) > 100:
             _LATENCY_SAMPLES_MS.pop(0)
+        # Meter actual Cloud Run Mumbai compute slice (1 vCPU + 1Gi RAM ~ ₹0.0038/sec + req overhead)
+        cr_cost_inr = round((max(lat_ms, 50) / 1000.0) * 0.0038 + 0.0001, 5)
+        try:
+            record_cost_event(event_type="cloud_run", tenant_id=eff_tenant, gcp_cost_inr=cr_cost_inr, provider="cloud_run_mumbai")
+        except Exception:
+            pass
     return res
 
 
 @app.get("/api/knowledge")
-def get_knowledge(tenant_id: str = "MH-DEPT-A", limit: int = 15, authorization: str | None = Header(default=None)):
+def get_knowledge(tenant_id: str = "MEITY", limit: int = 15, authorization: str | None = Header(default=None)):
     user = _resolve_auth_user(authorization)
     eff_tenant = user["tenant_id"] if user else tenant_id
     if eff_tenant not in TENANTS:
@@ -488,7 +562,7 @@ def post_knowledge(req: KnowledgeCaptureRequest, authorization: str | None = Hea
 
 
 @app.get("/api/approvals")
-def get_approvals(tenant_id: str = "MH-DEPT-A", authorization: str | None = Header(default=None)):
+def get_approvals(tenant_id: str = "MEITY", authorization: str | None = Header(default=None)):
     user = _resolve_auth_user(authorization)
     eff_tenant = user["tenant_id"] if user else tenant_id
     return {"approvals": list_approvals(eff_tenant)}
@@ -576,39 +650,66 @@ async def reject_action(
 
 
 @app.get("/api/audit-logs")
-def get_logs(tenant_id: str = "MH-DEPT-A", limit: int = 25, authorization: str | None = Header(default=None)):
+def get_logs(tenant_id: str = "MEITY", limit: int = 25, authorization: str | None = Header(default=None)):
     user = _resolve_auth_user(authorization)
     eff_tenant = user["tenant_id"] if user else tenant_id
     return {"logs": list_audit_logs(eff_tenant, limit=limit)}
 
 
 @app.get("/api/tickets")
-async def get_tickets(tenant_id: str = "MH-DEPT-A", user_role: str = "CISO", authorization: str | None = Header(default=None)):
+async def get_tickets(tenant_id: str = "MEITY", user_role: str = "CISO", authorization: str | None = Header(default=None)):
     user = _resolve_auth_user(authorization)
     eff_tenant = user["tenant_id"] if user else tenant_id
     return {"tickets": db_list_tickets(eff_tenant)}
 
 
 @app.post("/api/voice/tts")
-async def post_tts(req: TTSRequest):
-    return await synthesize_speech_async(req.text, lang=req.lang)
+async def post_tts(req: TTSRequest, request: Request):
+    client_ip = get_client_ip(request)
+    VOICE_RATE_LIMITER.check(client_ip)
+    if len(req.text) > MAX_TTS_CHARS:
+        raise HTTPException(status_code=400, detail=f"TTS text exceeds {MAX_TTS_CHARS} chars.")
+    allow_paid_tts = HOURLY_TTS_IP_QUOTA.allow(client_ip) and DAILY_TTS_QUOTA.allow()
+    res = await synthesize_speech_async(req.text, lang=req.lang, allow_paid_cloud=allow_paid_tts)
+    # Meter real Cloud TTS cost (Chirp 3 HD ~$30/1M chars = ₹0.00279/char; cached or edge-tts = ₹0)
+    provider = str(res.get("provider", ""))
+    is_cached = bool(res.get("cached"))
+    chars = len(req.text.strip())
+    tts_cost_inr = 0.0 if is_cached else (round(chars * 0.00279, 4) if provider == "google_cloud_chirp3_hd" else (round(chars * 0.00093, 4) if "gemini" in provider else 0.0))
+    try:
+        record_cost_event(event_type="tts", gcp_cost_inr=tts_cost_inr, tts_chars=chars, provider=provider)
+    except Exception:
+        pass
+    return res
 
 
 @app.post("/api/voice/stt")
-async def post_stt(audio: UploadFile = File(...), lang: str = Form("en")):
+async def post_stt(request: Request, audio: UploadFile = File(...), lang: str = Form("en")):
+    client_ip = get_client_ip(request)
+    VOICE_RATE_LIMITER.check(client_ip)
     data = await audio.read()
-    return transcribe_audio(data, lang=lang, mime_type=audio.content_type or "audio/webm")
+    validate_audio_upload(audio.content_type, data)
+    allow_paid_stt = HOURLY_AI_IP_QUOTA.allow(client_ip) and DAILY_GEMINI_QUOTA.allow()
+    return transcribe_audio(data, lang=lang, mime_type=audio.content_type or "audio/webm", allow_paid_cloud=allow_paid_stt)
 
 
 @app.websocket("/ws/live")
 async def ws_gemini_live(
     websocket: WebSocket,
-    tenant_id: str = "MH-DEPT-A",
+    tenant_id: str = "MEITY",
     user_name: str = "Rajesh Kulkarni",
     user_role: str = "CISO",
     lang: str = "en",
     token: str = "",
+    api_key: str = "",
+    resume_handle: str = "",
 ):
+    if not verify_api_key_value(api_key or websocket.headers.get("x-api-key")):
+        await websocket.close(code=4401)
+        return
+    client_ip = (websocket.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (
+        websocket.client.host if websocket.client else "unknown"
+    )
     user = get_user_by_token(token) if token else None
     eff_tenant = user["tenant_id"] if user else tenant_id
     eff_name = user["name"] if user else user_name
@@ -616,10 +717,17 @@ async def ws_gemini_live(
     if eff_tenant not in TENANTS:
         await websocket.close(code=4403)
         return
-    await handle_gemini_live_ws(
-        websocket,
-        tenant_id=eff_tenant,
-        user_name=eff_name,
-        user_role=eff_role,
-        lang=lang,
-    )
+    if not LIVE_WS_LIMITER.acquire(client_ip):
+        await websocket.close(code=4429)
+        return
+    try:
+        await handle_gemini_live_ws(
+            websocket,
+            tenant_id=eff_tenant,
+            user_name=eff_name,
+            user_role=eff_role,
+            lang=lang,
+            resume_handle=resume_handle,
+        )
+    finally:
+        LIVE_WS_LIMITER.release(client_ip)

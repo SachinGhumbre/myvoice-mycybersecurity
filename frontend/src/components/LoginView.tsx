@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { buildApiHeaders } from "@/lib/apiHeaders";
 import {
   BadgeCheck,
   Building2,
@@ -83,7 +84,7 @@ const LOGIN_TEXT: Record<
     signInTitle: "Officer Sign In (RBAC)",
     signInSub: "Sign in with your department credentials or click any verified demo account below to test RBAC & department isolation.",
     usernameLabel: "Username",
-    usernamePh: "e.g. admin, ciso_a, ciso_b, ciso_c",
+    usernamePh: "e.g. admin, ciso_meity, ciso_mohfw, ciso_morth",
     passwordLabel: "Password",
     passwordPh: "Enter password",
     signInBtn: "Sign In to Officer Console",
@@ -104,7 +105,7 @@ const LOGIN_TEXT: Record<
     signInTitle: "अधिकारी लॉग-इन (RBAC)",
     signInSub: "अपने विभाग के यूज़रनेम व पासवर्ड से लॉग-इन करें या RBAC और विभाग सुरक्षा जांचने के लिए नीचे किसी भी डेमो खाते पर क्लिक करें।",
     usernameLabel: "यूज़रनेम (Username)",
-    usernamePh: "उदा. admin, ciso_a, ciso_b, ciso_c",
+    usernamePh: "उदा. admin, ciso_meity, ciso_mohfw, ciso_morth",
     passwordLabel: "पासवर्ड (Password)",
     passwordPh: "पासवर्ड दर्ज करें",
     signInBtn: "अधिकारी कंसोल में लॉग-इन करें",
@@ -125,7 +126,7 @@ const LOGIN_TEXT: Record<
     signInTitle: "अधिकारी लॉग-इन (RBAC)",
     signInSub: "तुमच्या विभागाच्या युजरनेम आणि पासवर्डने लॉग-इन करा किंवा RBAC व विभाग सुरक्षा तपासण्यासाठी खालील कोणत्याही डेमो खात्यावर क्लिक करा.",
     usernameLabel: "युजरनेम (Username)",
-    usernamePh: "उदा. admin, ciso_a, ciso_b, ciso_c",
+    usernamePh: "उदा. admin, ciso_meity, ciso_mohfw, ciso_morth",
     passwordLabel: "पासवर्ड (Password)",
     passwordPh: "पासवर्ड प्रविष्ट करा",
     signInBtn: "अधिकारी कन्सोलमध्ये लॉग-इन करा",
@@ -144,17 +145,27 @@ const ROLE_ICON: Record<string, React.ReactNode> = {
   Auditor: <ClipboardCheck className="w-4 h-4 text-teal-700" />,
 };
 
+const DEFAULT_GOI_DEMOS: DemoAccount[] = [
+  { username: "admin", password: "admin@123", name: "System Administrator", email: "admin@nic.in", role: "Admin", tenant_id: "MEITY", department_name: "All 3 GoI Ministries + RBAC Admin", is_admin: true, can_approve: true },
+  { username: "ciso_meity", password: "ciso@123", name: "Rajesh Kulkarni", email: "rajesh.kulkarni@meity.gov.in", role: "CISO", tenant_id: "MEITY", department_name: "MeitY · Electronics & IT", is_admin: false, can_approve: true },
+  { username: "officer_meity", password: "officer@123", name: "Amit Patil", email: "amit.patil@meity.gov.in", role: "IT Officer", tenant_id: "MEITY", department_name: "MeitY · Electronics & IT", is_admin: false, can_approve: false },
+  { username: "head_meity", password: "head@123", name: "Sunita Joshi", email: "sunita.joshi@meity.gov.in", role: "Department Head", tenant_id: "MEITY", department_name: "MeitY · Electronics & IT", is_admin: false, can_approve: true },
+  { username: "auditor_meity", password: "audit@123", name: "Vikram Rao (CISA)", email: "vikram.rao@cert-in.org.in", role: "Auditor", tenant_id: "MEITY", department_name: "MeitY · Electronics & IT", is_admin: false, can_approve: false },
+  { username: "ciso_mohfw", password: "health@123", name: "Dr. Meera Deshmukh", email: "meera.deshmukh@mohfw.gov.in", role: "CISO", tenant_id: "MOHFW", department_name: "MoHFW · Health & Family Welfare", is_admin: false, can_approve: true },
+  { username: "ciso_morth", password: "trans@123", name: "Sanjay Deshpande", email: "sanjay.deshpande@morth.gov.in", role: "CISO", tenant_id: "MORTH", department_name: "MoRTH · Road Transport & Highways", is_admin: false, can_approve: true },
+];
+
 export function LoginView({ apiBase, lang, setLang, onLoggedIn }: LoginViewProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [demos, setDemos] = useState<DemoAccount[]>([]);
+  const [demos, setDemos] = useState<DemoAccount[]>(DEFAULT_GOI_DEMOS);
 
   const t = LOGIN_TEXT[lang];
 
   useEffect(() => {
-    fetch(`${apiBase}/api/auth/demo-accounts`)
+    fetch(`${apiBase}/api/auth/demo-accounts`, { headers: buildApiHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (d.accounts?.length) setDemos(d.accounts);
@@ -168,7 +179,7 @@ export function LoginView({ apiBase, lang, setLang, onLoggedIn }: LoginViewProps
     try {
       const res = await fetch(`${apiBase}/api/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildApiHeaders({ json: true }),
         body: JSON.stringify({ username: u, password: p }),
       });
       const data = await res.json();
@@ -210,12 +221,13 @@ export function LoginView({ apiBase, lang, setLang, onLoggedIn }: LoginViewProps
           {/* Left Hero Column */}
           <div className="md:col-span-2 bg-gradient-to-b from-[#071529] via-[#0F274A] to-[#081932] text-white p-7 flex flex-col justify-between">
             <div>
-              <div className="flex items-center gap-3 mb-5">
-                <img
-                  src="/kavach-avatar.jpg"
-                  alt="Your Auditor Friend"
-                  className="w-16 h-16 rounded-full object-cover object-top ring-2 ring-sky-400/70 shadow-lg"
-                />
+              <div className="flex items-center gap-3.5 mb-5">
+                <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-500/25 via-blue-600/30 to-emerald-500/25 border border-sky-400/50 flex items-center justify-center shadow-lg shrink-0">
+                  <ShieldCheck className="w-8 h-8 text-sky-300" />
+                  <span className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-emerald-500 border-2 border-[#081932] flex items-center justify-center shadow">
+                    <Mic className="w-3.5 h-3.5 text-white" />
+                  </span>
+                </div>
                 <div>
                   <h1 className="text-xl font-extrabold tracking-tight leading-tight">
                     MyVoice MyCyberSecurity
@@ -326,7 +338,7 @@ export function LoginView({ apiBase, lang, setLang, onLoggedIn }: LoginViewProps
                       <span className="text-[10px] font-semibold text-blue-700">({d.role})</span>
                     </div>
                     <div className="text-[11px] text-slate-600 truncate">
-                      {d.is_admin ? "ALL DEPTS" : `${d.tenant_id} · ${d.department_name}`}
+                      {d.is_admin ? "All 3 GoI Ministries + RBAC Admin" : `${d.tenant_id} · ${d.department_name}`}
                     </div>
                     <div className="text-[10px] font-mono text-slate-400">
                       {d.username} / {d.password}

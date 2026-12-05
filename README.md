@@ -2,7 +2,10 @@
 
 > **Build with Google Gemini: Voice & Conversational AI Challenge (India)**  
 > **Theme:** Voice-Powered Enterprise Knowledge & Decision Agent  
-> **Tagline:** *Your Voice. Your Cybersecurity. Your Control.*
+> **Tagline:** *Your Voice. Your Cybersecurity. Your Control.*  
+> **Live Web Voice Console (Google Cloud Run · Mumbai `asia-south1`):** https://myvoice-frontend-xwf5yfdaoq-el.a.run.app  
+> **Live Backend API & Docs:** https://myvoice-backend-xwf5yfdaoq-el.a.run.app/docs  
+> **Live Health & Security Guardrails:** https://myvoice-backend-xwf5yfdaoq-el.a.run.app/api/health
 
 **MyVoice MyCyberSecurity** is a **standalone, enterprise-grade, voice-first multi-agent cybersecurity intelligence & decision platform** built for Indian government CISOs, IT Officers, Department Heads, and Field Security Engineers. It combines **Vertex AI Gemini Live Native Audio (`gemini-live-2.5-flash-native-audio`)**, **Gemini 3 Flash (`gemini-3-flash-preview`)**, **Explicit System Instructions**, a **Live SQLite Audit Database**, **Zero-Trust RBAC with Admin User Management**, and **5 Model Context Protocol (MCP) Microservices**.
 
@@ -34,10 +37,12 @@ Tracked live in the top **ROI Metrics Bar** and `GET /api/metrics`:
 
 ```mermaid
 flowchart LR
-    U["Government Officer<br/>(Web & Mobile Console)"] -->|"Speak/Stop + Gemini Live WS (/ws/live)<br/>EN / Hinglish / HI / MR"| FE["Next.js 14 Frontend<br/>Your Auditor Friend Avatar<br/>Login + Admin RBAC UI"]
-    FE -->|"HTTPS + Bearer Token / WSS"| API["FastAPI Orchestrator<br/>RBAC Auth · Tenant Guardrail<br/>Explicit System Instructions"]
+    U["Government Officer<br/>(Web & Mobile Console)"] -->|"Speak/Stop + Gemini Live WS (/ws/live)<br/>EN / Hinglish / HI / MR"| FE["Next.js 14 Frontend (Cloud Run)<br/>Your Auditor Friend Avatar<br/>X-API-Key + RBAC + Anti-Overlap Audio"]
+    FE -->|"HTTPS + X-API-Key + Bearer / WSS"| SEC["Security & DDoS Shield (security.py)<br/>Per-IP Rate Limits · Strict CORS<br/>Payload Caps · Daily AI/TTS Quotas<br/>WS Concurrency Cap (Max 4)"]
+    SEC --> API["FastAPI Orchestrator (Cloud Run)<br/>RBAC Auth · Tenant Guardrail<br/>Explicit System Instructions"]
     API -->|"Native Audio-to-Audio<br/>us-central1"| LIVE["Vertex AI Gemini Live<br/>gemini-live-2.5-flash-native-audio"]
-    API -->|"Grounded Reasoning<br/>global"| FLASH["Vertex AI Gemini 3 Flash<br/>gemini-3-flash-preview"]
+    API -->|"Grounded Reasoning<br/>global"| FLASH["Vertex AI Gemini 3 Flash<br/>gemini-3-flash-preview → 2.5 Flash"]
+    API -->|"Studio Indian Voices<br/>en-IN / hi-IN / mr-IN"| VOICE["4-Tier Indian Voice Engine<br/>Chirp 3 HD (0.96x) → Gemini 2.5 TTS<br/>→ edge-tts Indian Neural (₹0)"]
     API --> DB[("Live SQLite Audit DB<br/>audits · findings · siem · tickets<br/>users · approvals · captured_kb")]
     API -->|"Read-Only MCP"| M1["mcp-audit-grc (8101)"]
     API -->|"Read-Only MCP"| M2["mcp-vuln-siem (8102)"]
@@ -45,6 +50,20 @@ flowchart LR
     API -->|"Read-Only MCP"| M4["mcp-gov-rbac (8104)"]
     API -->|"HITL Approval-Gated MCP"| M5["mcp-ticketing (8105)<br/>ServiceNow / Jira"]
 ```
+
+### 2.1 Indian-Style Voice Quality & Security/DDoS Hardening Architecture (v2.2)
+
+- **4-Tier Studio Indian Voice Pipeline ([`voice.py`](backend/app/voice.py)):**
+  1. **Tier 1 — Google Cloud Chirp 3 HD Generative Indian Voices:** `en-IN-Chirp3-HD-Charon`, `hi-IN-Chirp3-HD-Charon`, `mr-IN-Chirp3-HD-Charon` tuned to a natural warm Indian officer cadence (`speaking_rate=0.96`, `audio/mpeg`).
+  2. **Tier 2 — Gemini 2.5 Flash Native TTS:** `gemini-2.5-flash-preview-tts` (`voice=Charon`) with native Indian English, Hindi, and Marathi prosody.
+  3. **Tier 3 — Zero-Cost Neural Indian Fallback (`edge-tts`):** `en-IN-PrabhatNeural`, `hi-IN-MadhurNeural`, `mr-IN-ManoharNeural` — automatically engaged if paid daily/hourly TTS caps are reached (zero service disruption, ₹0 cost).
+  4. **Tier 4 — Indian Browser SpeechSynthesis Fallback:** Explicitly selects `en-IN`/`hi-IN`/`mr-IN` Indian voices with monotonic anti-overlap audio tokens (`audio.playbackRate = 1.0`).
+- **DDoS, Abuse & Cloud Cost Protection ([`security.py`](backend/app/security.py)):**
+  - **Mandatory `X-API-Key` Gate** on all `/api/*` and `/ws/live` routes (only `/api/health` is public).
+  - **Strict CORS** locked exclusively to the deployed `myvoice-frontend` Cloud Run origin.
+  - **Per-IP Sliding-Window Rate Limits (HTTP `429` + `Retry-After`):** `120 req/min` general API, `35 req/min` AI queries, `40 req/min` voice TTS/STT, `20 req/min` login brute-force protection.
+  - **Soft Cost Guardrails:** `120 calls/hr/IP` and `600 calls/day` global caps on paid Gemini & Cloud TTS — gracefully falling back to ₹0 deterministic grounded responses and ₹0 `edge-tts` Indian neural voices.
+  - **WebSocket & Infra Bounds:** Max `4` concurrent `/ws/live` sessions globally (`2/IP`), `256 KB` JSON / `10 MB` audio upload limits, non-root Docker container, HSTS/CSP/X-Frame headers, and Cloud Run `--max-instances=2` + `--concurrency=40`.
 
 ---
 
@@ -244,12 +263,18 @@ docker compose up --build
 
 ---
 
-## 9. Google Cloud Run Deployment (Ready When Needed)
+## 9. Live Google Cloud Run Deployment (`asia-south1`, Mumbai)
 
-A turnkey deployment script is maintained at [`deploy/deploy-gcp.sh`](deploy/deploy-gcp.sh) (configured for `asia-south1`, WebSocket `--timeout=3600`, `--session-affinity`, and Vertex AI `gemini-live-2.5-flash-native-audio` + `gemini-3-flash-preview`):
+Deployed as standalone Cloud Run services on Google Cloud (`stable-ring-515218-r3`, Mumbai `asia-south1`) with `--max-instances=2`, `--concurrency=40`, mandatory `X-API-Key`, strict CORS, and Vertex AI Workload Identity:
 
-```bash
-GCP_PROJECT=stable-ring-515218-r3 ./deploy/deploy-gcp.sh
+- **Web Voice Console (`myvoice-frontend`):** https://myvoice-frontend-xwf5yfdaoq-el.a.run.app
+- **Backend API & Swagger Docs (`myvoice-backend`):** https://myvoice-backend-xwf5yfdaoq-el.a.run.app/docs
+- **Health & Live Security Guardrails:** https://myvoice-backend-xwf5yfdaoq-el.a.run.app/api/health
+
+Re-deploy anytime using the hardened PowerShell script [`deploy/deploy-gcp.ps1`](deploy/deploy-gcp.ps1):
+
+```powershell
+.\deploy\deploy-gcp.ps1 -ProjectId "stable-ring-515218-r3" -Region "asia-south1"
 ```
 
 ---
@@ -277,12 +302,13 @@ MyVoice-MyCyberSecurity/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                  # FastAPI Orchestrator, RBAC Auth, Admin APIs, /ws/live
+│   │   ├── security.py              # DDoS Rate Limiters, X-API-Key, Cost Quotas, WS Cap, Strict CORS
 │   │   ├── agents.py                # Multi-Agent Supervisor, Cross-Tenant Guardrail, DB Grounding
 │   │   ├── live_bridge.py           # Vertex AI Gemini Live Native Audio WebSocket Bridge
 │   │   ├── system_instructions.py   # Centralized Enterprise System Instructions
 │   │   ├── db.py                    # SQLite Audit DB, Users/Sessions, HITL Approvals, Field KB
 │   │   ├── mcp_client.py            # 5-MCP HTTP Mesh + In-Process Parity Client
-│   │   └── voice.py                 # Gemini Audio STT + Indian Neural TTS
+│   │   └── voice.py                 # 4-Tier Indian Voice Engine (Chirp 3 HD / Gemini TTS / edge-tts)
 │   └── tests/test_api.py            # 10-Test Automated Security, RBAC & Multi-Dept Suite
 ├── mcp-services/                    # 5 Independent MCP Microservices (Ports 8101–8105)
 ├── frontend/

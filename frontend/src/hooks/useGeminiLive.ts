@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AvatarState } from "@/components/VoiceAvatar";
+import { API_KEY } from "@/lib/apiHeaders";
 import type { Lang } from "@/lib/i18n";
 
 export interface LiveToolEvent {
@@ -72,7 +73,11 @@ export function useGeminiLive({
   const [outputTranscript, setOutputTranscript] = useState("");
   const [toolEvents, setToolEvents] = useState<LiveToolEvent[]>([]);
   const [liveCitations, setLiveCitations] = useState<LiveCitation[]>([]);
+  const [liveTableTitle, setLiveTableTitle] = useState<string>("");
+  const [liveTableRows, setLiveTableRows] = useState<Record<string, unknown>[]>([]);
+  const [liveTokens, setLiveTokens] = useState<number>(0);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const resumeHandleRef = useRef<string>("");
 
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -171,6 +176,43 @@ export function useGeminiLive({
     wsRef.current.send(JSON.stringify({ type: "text_turn", text }));
   }, [stopPlayback]);
 
+  // Multimodal Vision: capture a single screen/window JPEG frame and send to Gemini Live
+  const sendScreenFrame = useCallback(async () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setLiveError("Screen capture is not supported in this browser.");
+      return;
+    }
+    try {
+      const dispStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const video = document.createElement("video");
+      video.srcObject = dispStream;
+      await video.play();
+      const canvas = document.createElement("canvas");
+      const maxW = 1024;
+      const scale = Math.min(1, maxW / (video.videoWidth || 1024));
+      canvas.width = Math.round((video.videoWidth || 1024) * scale);
+      canvas.height = Math.round((video.videoHeight || 576) * scale);
+      const ctx = canvas.getContext("2d");
+      ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      dispStream.getTracks().forEach((t) => t.stop());
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+      const b64 = dataUrl.split(",")[1];
+      if (b64) {
+        wsRef.current.send(JSON.stringify({ type: "image_frame", data: b64, mime_type: "image/jpeg" }));
+        wsRef.current.send(
+          JSON.stringify({
+            type: "text_turn",
+            text: "I just shared my screen with you. Please inspect what you see and advise on any security or compliance issues.",
+          })
+        );
+        setAvatarState("thinking");
+      }
+    } catch {
+      /* user cancelled screen picker */
+    }
+  }, []);
+
   const connect = useCallback(async () => {
     if (connected || connecting) return;
     setConnecting(true);
@@ -199,6 +241,8 @@ export function useGeminiLive({
         user_role: userRole,
         lang,
         token: token || "",
+        api_key: API_KEY,
+        resume_handle: resumeHandleRef.current,
       });
       const ws = new WebSocket(`${wsProto}://${host}/ws/live?${qs.toString()}`);
       wsRef.current = ws;
@@ -255,7 +299,15 @@ export function useGeminiLive({
             if (Array.isArray(msg.citations) && msg.citations.length > 0) {
               setLiveCitations(msg.citations);
             }
+            if (Array.isArray(msg.table_rows) && msg.table_rows.length > 0) {
+              setLiveTableTitle(msg.table_title || msg.tool);
+              setLiveTableRows(msg.table_rows);
+            }
             onToolRef.current?.();
+          } else if (msg.type === "usage") {
+            if (typeof msg.total_tokens === "number") setLiveTokens(msg.total_tokens);
+          } else if (msg.type === "session_handle" && msg.handle) {
+            resumeHandleRef.current = msg.handle;
           } else if (msg.type === "turn_complete") {
             setOutputTranscript((prev) => prev.trim());
           } else if (msg.type === "error") {
@@ -303,10 +355,14 @@ export function useGeminiLive({
     outputTranscript,
     toolEvents,
     liveCitations,
+    liveTableTitle,
+    liveTableRows,
+    liveTokens,
     liveError,
     connect,
     disconnect,
     interrupt,
     sendTextTurn,
+    sendScreenFrame,
   };
 }

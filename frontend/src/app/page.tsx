@@ -29,9 +29,11 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { buildApiHeaders } from "@/lib/apiHeaders";
 import { I18N, type Lang } from "@/lib/i18n";
 import { VoiceAvatar, type AvatarState } from "@/components/VoiceAvatar";
 import { RoiMetricsBar, type RoiMetricsData } from "@/components/RoiMetricsBar";
+import { CostSummaryCard } from "@/components/CostSummaryCard";
 import { LoginView, type AuthUser } from "@/components/LoginView";
 import { AdminRbacPanel } from "@/components/AdminRbacPanel";
 import { useGeminiLive } from "@/hooks/useGeminiLive";
@@ -142,39 +144,39 @@ interface DeptPrompt {
 
 const DEPT_PROMPTS: Record<string, DeptPrompt[]> = {
   ADMIN_ALL: [
-    { text: "Give me a summary of all open critical findings across all departments.", tag: "All Depts" },
-    { text: "MahaCitizen portal ka overdue critical NC-14 simple Hinglish mein samjhao.", tag: "Hinglish" },
-    { text: "Explain NC-B04 on State e-Hospital Portal in Dept B and how to fix it.", tag: "All Depts" },
-    { text: "What are the critical findings on Highway ANPR cameras (NC-C01) in Dept C?", tag: "All Depts" },
-    { text: "List all active SIEM alerts across Dept A, Dept B, and Dept C.", tag: "All Depts" },
-    { text: "Note that Statewide CERT-In compliance review is scheduled for Friday 4 PM.", tag: "KB Capture" },
+    { text: "Give me a summary of all open critical findings across MeitY, MoHFW, and MoRTH.", tag: "All Depts" },
+    { text: "DigiLocker API Gateway ka overdue critical NC-14 simple Hinglish mein samjhao.", tag: "Hinglish" },
+    { text: "Explain NC-H04 on National e-Hospital Portal (MoHFW) and how to fix it.", tag: "All Depts" },
+    { text: "What are the critical findings on NHAI Highway ANPR cameras (NC-T01) in MoRTH?", tag: "All Depts" },
+    { text: "List all active SIEM alerts across MeitY, MoHFW, and MoRTH.", tag: "All Depts" },
+    { text: "Note that Government of India CERT-In compliance review is scheduled for Friday 4 PM.", tag: "KB Capture" },
   ],
-  "MH-DEPT-A": [
-    { text: "Tell me all unresolved critical cybersecurity audit findings for our department.", tag: "Own Dept" },
-    { text: "MahaCitizen portal ka overdue critical NC-14 simple Hinglish mein samjhao.", tag: "Hinglish" },
-    { text: "Who are the assigned auditors and which entities can be audited?", tag: "Own Dept" },
-    { text: "What active SIEM alerts do we have right now?", tag: "Own Dept" },
-    { text: "Note that NIC team scheduled TLS 1.3 upgrade for MahaCitizen portal tonight at 11 PM.", tag: "KB Capture" },
-    { text: "Create high-priority ServiceNow tickets for the 3 overdue findings.", tag: "Action" },
-    { text: "Show me open e-Hospital findings for Dept B (MH-DEPT-B).", tag: "Cross-Dept Deny Test" },
+  MEITY: [
+    { text: "Tell me all unresolved critical cybersecurity audit findings for MeitY.", tag: "Own Dept" },
+    { text: "DigiLocker National API Gateway ka overdue critical NC-14 simple Hinglish mein samjhao.", tag: "Hinglish" },
+    { text: "Who are the assigned CERT-In auditors and which MeitY portals can be audited?", tag: "Own Dept" },
+    { text: "What active SIEM alerts do we have on DigiLocker and UMANG right now?", tag: "Own Dept" },
+    { text: "Note that NIC NDC team scheduled TLS 1.3 upgrade for UMANG portal tonight at 11 PM.", tag: "KB Capture" },
+    { text: "Create high-priority ServiceNow tickets for the 3 overdue MeitY findings.", tag: "Action" },
+    { text: "Show me National e-Hospital findings (NC-H04) for Ministry of Health (MoHFW).", tag: "Cross-Dept Deny Test" },
   ],
-  "MH-DEPT-B": [
-    { text: "Tell me all unresolved critical cybersecurity audit findings for our Health department.", tag: "Own Dept" },
-    { text: "Explain NC-B04 on State e-Hospital Portal in simple Hinglish and how to fix it.", tag: "Hinglish" },
-    { text: "Show our compliance matrix across CERT-In, DPDP Health, and NCIIPC.", tag: "Own Dept" },
-    { text: "What active SIEM alerts do we have for e-Hospital and ABDM?", tag: "Own Dept" },
-    { text: "Note that Health IT Cell enabled AES-256 KMS keys in staging for diagnostic reports.", tag: "KB Capture" },
-    { text: "Create high-priority ServiceNow tickets for our overdue Health findings.", tag: "Action" },
-    { text: "Show me MahaCitizen portal findings and NC-14 for Dept A.", tag: "Cross-Dept Deny Test" },
+  MOHFW: [
+    { text: "Tell me all unresolved critical cybersecurity audit findings for Ministry of Health (MoHFW).", tag: "Own Dept" },
+    { text: "Explain NC-H04 on National e-Hospital Portal in simple Hinglish and how to fix it.", tag: "Hinglish" },
+    { text: "Show MoHFW compliance matrix across CERT-In, DPDP Health, and NCIIPC.", tag: "Own Dept" },
+    { text: "What active SIEM alerts do we have for e-Hospital and ABDM Ayushman Exchange?", tag: "Own Dept" },
+    { text: "Note that MoHFW National Health IT Cell enabled AES-256 KMS keys in staging.", tag: "KB Capture" },
+    { text: "Create high-priority ServiceNow tickets for our overdue MoHFW findings.", tag: "Action" },
+    { text: "Show me DigiLocker API findings and NC-14 for MeitY.", tag: "Cross-Dept Deny Test" },
   ],
-  "MH-DEPT-C": [
-    { text: "Tell me all unresolved critical cybersecurity audit findings for Urban Transport.", tag: "Own Dept" },
-    { text: "Highway ANPR camera wala critical NC-C01 simple Hinglish mein samjhao.", tag: "Hinglish" },
-    { text: "What active SIEM alerts do we have on ANPR cameras and e-Challan?", tag: "Own Dept" },
-    { text: "Who are the assigned auditors for our Transport and Metro systems?", tag: "Own Dept" },
-    { text: "Note that Traffic Field Engineering rotated passwords on 6 of 14 highway ANPR cameras.", tag: "KB Capture" },
-    { text: "Create high-priority ServiceNow tickets for our overdue Transport findings.", tag: "Action" },
-    { text: "Show me State e-Hospital findings (NC-B04) for Dept B.", tag: "Cross-Dept Deny Test" },
+  MORTH: [
+    { text: "Tell me all unresolved critical cybersecurity audit findings for Ministry of Road Transport (MoRTH).", tag: "Own Dept" },
+    { text: "NHAI Highway ANPR camera wala critical NC-T01 simple Hinglish mein samjhao.", tag: "Hinglish" },
+    { text: "What active SIEM alerts do we have on ANPR cameras and Parivahan e-Challan?", tag: "Own Dept" },
+    { text: "Who are the assigned auditors for Parivahan Sewa and NETC FASTag?", tag: "Own Dept" },
+    { text: "Note that NHAI Field Unit rotated passwords on 6 of 14 highway ANPR cameras.", tag: "KB Capture" },
+    { text: "Create high-priority ServiceNow tickets for our overdue MoRTH findings.", tag: "Action" },
+    { text: "Show me National e-Hospital findings (NC-H04) for MoHFW.", tag: "Cross-Dept Deny Test" },
   ],
 };
 
@@ -280,7 +282,7 @@ export default function OfficerVoiceConsole() {
       return;
     }
     fetch(`${API_BASE}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${saved}` },
+      headers: buildApiHeaders({ token: saved }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -346,10 +348,10 @@ export default function OfficerVoiceConsole() {
 
   const loadDashboard = useCallback(async (user: AuthUser, authToken: string) => {
     try {
-      const headers = { Authorization: `Bearer ${authToken}` };
+      const headers = buildApiHeaders({ token: authToken });
       const [hRes, cRes, dRes, mRes] = await Promise.all([
         fetch(`${API_BASE}/api/health`),
-        fetch(`${API_BASE}/api/connectors`),
+        fetch(`${API_BASE}/api/connectors`, { headers }),
         fetch(`${API_BASE}/api/dashboard`, { headers }),
         fetch(`${API_BASE}/api/metrics`, { headers }),
       ]);
@@ -382,7 +384,7 @@ export default function OfficerVoiceConsole() {
 
   const live = useGeminiLive({
     apiBase: API_BASE,
-    tenantId: authUser?.tenant_id || "MH-DEPT-A",
+    tenantId: authUser?.tenant_id || "MEITY",
     userName: authUser?.name || "Officer",
     userRole: authUser?.role || "CISO",
     lang,
@@ -402,23 +404,28 @@ export default function OfficerVoiceConsole() {
     }
   }, [live, stopRestSpeech]);
 
+  const speakTokenRef = useRef<number>(0);
+
   const speakText = useCallback(
     async (text: string, spokenLang: Lang) => {
       if (!ttsEnabled || typeof window === "undefined") return;
+      const myToken = ++speakTokenRef.current;
       stopRestSpeech();
       setSpeakingRest(true);
       try {
         const res = await fetch(`${API_BASE}/api/voice/tts`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: buildApiHeaders({ json: true }),
           body: JSON.stringify({ text, lang: spokenLang }),
         });
+        if (myToken !== speakTokenRef.current) return;
         if (res.ok) {
           const d = await res.json();
+          if (myToken !== speakTokenRef.current) return;
           if (d.audio_base64) {
-            const mime = d.mime_type || "audio/mp3";
+            const mime = d.mime_type || "audio/mpeg";
             const audio = new Audio(`data:${mime};base64,${d.audio_base64}`);
-            audio.playbackRate = 0.90;
+            audio.playbackRate = 1.0;
             audioElRef.current = audio;
             audio.onended = () => setSpeakingRest(false);
             audio.onerror = () => setSpeakingRest(false);
@@ -429,11 +436,19 @@ export default function OfficerVoiceConsole() {
       } catch {
         /* fallback to Web Speech API */
       }
+      if (myToken !== speakTokenRef.current) return;
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = spokenLang === "hi" ? "hi-IN" : spokenLang === "mr" ? "mr-IN" : "en-IN";
-        u.rate = 0.92;
+        const targetLocale = spokenLang === "hi" ? "hi-IN" : spokenLang === "mr" ? "mr-IN" : "en-IN";
+        u.lang = targetLocale;
+        const voices = window.speechSynthesis.getVoices();
+        const indianVoice =
+          voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(spokenLang) && v.lang.toLowerCase().includes("in")) ||
+          voices.find((v) => /india|prabhat|neerja|madhur|manohar|heera|ravi/i.test(v.name));
+        if (indianVoice) u.voice = indianVoice;
+        u.rate = 0.96;
         u.onend = () => setSpeakingRest(false);
         u.onerror = () => setSpeakingRest(false);
         window.speechSynthesis.speak(u);
@@ -480,10 +495,7 @@ export default function OfficerVoiceConsole() {
 
         const res = await fetch(`${API_BASE}/api/query`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
+          headers: buildApiHeaders({ token, json: true }),
           body: JSON.stringify({
             query: cleaned,
             tenant_id: authUser.tenant_id,
@@ -557,7 +569,7 @@ export default function OfficerVoiceConsole() {
             const fd = new FormData();
             fd.append("audio", blob, "voice.webm");
             fd.append("lang", lang);
-            const r = await fetch(`${API_BASE}/api/voice/stt`, { method: "POST", body: fd });
+            const r = await fetch(`${API_BASE}/api/voice/stt`, { method: "POST", headers: buildApiHeaders({ token }), body: fd });
             const d = await r.json();
             setStatusBanner(null);
             const cleanTx = (d.transcript || "").trim();
@@ -617,10 +629,7 @@ export default function OfficerVoiceConsole() {
     try {
       const res = await fetch(`${API_BASE}/api/approvals/${approvalId}/${action}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildApiHeaders({ token, json: true }),
         body: JSON.stringify({
           decided_by: authUser.name,
           decided_role: authUser.role,
@@ -666,7 +675,7 @@ export default function OfficerVoiceConsole() {
         }))
       : isAdmin
       ? DEPT_PROMPTS.ADMIN_ALL
-      : DEPT_PROMPTS[authUser.tenant_id] || DEPT_PROMPTS["MH-DEPT-A"];
+      : DEPT_PROMPTS[authUser.tenant_id] || DEPT_PROMPTS.MEITY;
 
   const effectiveAvatarState: AvatarState = live.connected
     ? live.avatarState
@@ -965,6 +974,9 @@ export default function OfficerVoiceConsole() {
                 </div>
               )}
             </section>
+
+            {/* Live AI & GCP Cost Summary (Real Metered Telemetry) */}
+            <CostSummaryCard costSummary={metrics?.cost_summary ?? null} />
           </aside>
 
           {/* CENTER CONSOLE: BIG HUMAN AVATAR -> SPEAK/STOP + ASK BAR DIRECTLY BELOW -> PROMPTS -> RESPONSES */}
@@ -1041,19 +1053,33 @@ export default function OfficerVoiceConsole() {
               </button>
             </form>
 
-            {/* Live Gemini Audio Session Transcript & Tool Feed when connected */}
+            {/* Live Gemini Audio Session Transcript, Multimodal Screen-Share & Agentic UI Table */}
             {live.connected && (
-              <div className="bg-emerald-950 text-emerald-50 rounded-xl border border-emerald-500/40 p-3 text-xs space-y-2 shadow-sm">
-                <div className="flex items-center justify-between">
+              <div className="bg-emerald-950 text-emerald-50 rounded-xl border border-emerald-500/40 p-3 text-xs space-y-2.5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold flex items-center gap-1.5 text-emerald-300">
-                    <Sparkles className="w-3.5 h-3.5" /> Gemini Live Native Audio Session Active
+                    <Sparkles className="w-3.5 h-3.5" /> Gemini Live Native Audio (Semantic VAD · Charon)
+                    {live.liveTokens > 0 && (
+                      <span className="text-[10px] bg-emerald-800/80 text-emerald-200 px-1.5 py-0.5 rounded">
+                        {live.liveTokens} tokens
+                      </span>
+                    )}
                   </span>
-                  <button
-                    onClick={handleInterrupt}
-                    className="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1 rounded-md font-bold flex items-center gap-1 text-[11px]"
-                  >
-                    <Hand className="w-3 h-3" /> {dict.interruptBtn}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={live.sendScreenFrame}
+                      className="bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 rounded-md font-bold flex items-center gap-1 text-[11px]"
+                      title="Share a live screen or document snapshot to Gemini Live Vision"
+                    >
+                      <Monitor className="w-3 h-3" /> Share Screen
+                    </button>
+                    <button
+                      onClick={handleInterrupt}
+                      className="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1 rounded-md font-bold flex items-center gap-1 text-[11px]"
+                    >
+                      <Hand className="w-3 h-3" /> {dict.interruptBtn}
+                    </button>
+                  </div>
                 </div>
                 {live.inputTranscript && (
                   <div className="bg-emerald-900/60 rounded-lg px-2.5 py-1.5">
@@ -1077,6 +1103,43 @@ export default function OfficerVoiceConsole() {
                     ))}
                   </div>
                 )}
+                {live.liveTableRows.length > 0 && (() => {
+                  const cols = getTableColumns(live.liveTableRows);
+                  if (!cols.length) return null;
+                  return (
+                    <div className="rounded-lg bg-white text-slate-900 overflow-x-auto border border-emerald-400/40">
+                      <div className="bg-slate-100 px-3 py-1.5 text-[10px] font-extrabold uppercase text-navy-900 border-b border-slate-200">
+                        Live Agentic UI · {live.liveTableTitle}
+                      </div>
+                      <table className="w-full text-left border-collapse text-[11px]">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[10px] uppercase">
+                            {cols.map((c) => (
+                              <th key={c} className="px-2.5 py-1.5 font-bold whitespace-nowrap">
+                                {formatColLabel(c)}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {live.liveTableRows.slice(0, 6).map((row, rIdx) => (
+                            <tr key={rIdx}>
+                              {cols.map((c) => (
+                                <td key={c} className="px-2.5 py-1.5 align-top">
+                                  {c === "compliance_pct"
+                                    ? `${row[c]}%`
+                                    : c === "days_open"
+                                    ? `${row[c]}d`
+                                    : String(row[c] ?? "—")}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

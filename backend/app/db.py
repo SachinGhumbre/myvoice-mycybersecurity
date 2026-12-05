@@ -21,13 +21,13 @@ from common.sample_data import AUDITS, COMPLIANCE_MATRIX, FINDINGS, INITIAL_TICK
 DB_PATH = os.getenv("MYVOICE_DB_PATH", os.path.join(os.path.dirname(__file__), "..", "data", "myvoice.db"))
 
 DEFAULT_DEMO_USERS = [
-    ("admin", "admin@123", "System Administrator", "admin@mahagov.in", "Admin", "MH-DEPT-A", 1, 1, ["users.manage", "audits.read", "tickets.approve", "kb.write"]),
-    ("ciso_a", "ciso@123", "Rajesh Kulkarni", "rajesh.kulkarni@mahagov.in", "CISO", "MH-DEPT-A", 0, 1, ["audits.read", "tickets.approve", "kb.write"]),
-    ("officer_a", "officer@123", "Amit Patil", "amit.patil@mahagov.in", "IT Officer", "MH-DEPT-A", 0, 0, ["audits.read", "tickets.propose", "kb.write"]),
-    ("head_a", "head@123", "Sunita Joshi", "sunita.joshi@mahagov.in", "Department Head", "MH-DEPT-A", 0, 1, ["audits.read", "tickets.approve"]),
-    ("auditor_a", "audit@123", "Vikram Rao (CISA)", "vikram.rao@cert-empanelled.in", "Auditor", "MH-DEPT-A", 0, 0, ["audits.read"]),
-    ("ciso_b", "health@123", "Dr. Meera Deshmukh", "meera.deshmukh@health.mahagov.in", "CISO", "MH-DEPT-B", 0, 1, ["audits.read", "tickets.approve", "kb.write"]),
-    ("ciso_c", "trans@123", "Sanjay Deshpande", "sanjay.deshpande@transport.mahagov.in", "CISO", "MH-DEPT-C", 0, 1, ["audits.read", "tickets.approve", "kb.write"]),
+    ("admin", "admin@123", "System Administrator", "admin@nic.in", "Admin", "MEITY", 1, 1, ["users.manage", "audits.read", "tickets.approve", "kb.write"]),
+    ("ciso_meity", "ciso@123", "Rajesh Kulkarni", "rajesh.kulkarni@meity.gov.in", "CISO", "MEITY", 0, 1, ["audits.read", "tickets.approve", "kb.write"]),
+    ("officer_meity", "officer@123", "Amit Patil", "amit.patil@meity.gov.in", "IT Officer", "MEITY", 0, 0, ["audits.read", "tickets.propose", "kb.write"]),
+    ("head_meity", "head@123", "Sunita Joshi", "sunita.joshi@meity.gov.in", "Department Head", "MEITY", 0, 1, ["audits.read", "tickets.approve"]),
+    ("auditor_meity", "audit@123", "Vikram Rao (CISA)", "vikram.rao@cert-in.org.in", "Auditor", "MEITY", 0, 0, ["audits.read"]),
+    ("ciso_mohfw", "health@123", "Dr. Meera Deshmukh", "meera.deshmukh@mohfw.gov.in", "CISO", "MOHFW", 0, 1, ["audits.read", "tickets.approve", "kb.write"]),
+    ("ciso_morth", "trans@123", "Sanjay Deshpande", "sanjay.deshpande@morth.gov.in", "CISO", "MORTH", 0, 1, ["audits.read", "tickets.approve", "kb.write"]),
 ]
 
 
@@ -65,6 +65,19 @@ def init_db() -> None:
                 user_id INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS cost_telemetry (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                tenant_id TEXT NOT NULL DEFAULT 'ALL',
+                event_type TEXT NOT NULL,
+                prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                total_tokens INTEGER NOT NULL DEFAULT 0,
+                ai_cost_inr REAL NOT NULL DEFAULT 0.0,
+                gcp_cost_inr REAL NOT NULL DEFAULT 0.0,
+                tts_chars INTEGER NOT NULL DEFAULT 0,
+                provider TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS audits (
                 audit_id TEXT PRIMARY KEY,
@@ -166,6 +179,14 @@ def init_db() -> None:
 
 def _seed_initial_data(con: sqlite3.Connection) -> None:
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    # Auto-upgrade legacy MH-DEPT-* seed data to Government of India Ministries (MEITY, MOHFW, MORTH)
+    has_legacy = con.execute("SELECT COUNT(*) FROM audits WHERE tenant_id LIKE 'MH-DEPT-%'").fetchone()[0] > 0
+    if has_legacy:
+        con.executescript(
+            "DELETE FROM sessions; DELETE FROM users; DELETE FROM audits; DELETE FROM findings; "
+            "DELETE FROM siem_alerts; DELETE FROM compliance_matrix; DELETE FROM tickets;"
+        )
+
     # 1. Seed default RBAC users if empty
     if con.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         for username, pwd, name, email, role, tid, is_adm, can_app, perms in DEFAULT_DEMO_USERS:
@@ -340,6 +361,87 @@ def db_list_audits(tenant_id: str | None) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+
+USD_TO_INR = 93.0
+
+
+def record_cost_event(
+    event_type: str,
+    tenant_id: str = "ALL",
+    prompt_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    ai_cost_inr: float = 0.0,
+    gcp_cost_inr: float = 0.0,
+    tts_chars: int = 0,
+    provider: str = "",
+) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _conn() as con:
+        con.execute(
+            """
+            INSERT INTO cost_telemetry
+            (created_at, tenant_id, event_type, prompt_tokens, output_tokens, total_tokens, ai_cost_inr, gcp_cost_inr, tts_chars, provider)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (ts, tenant_id or "ALL", event_type, int(prompt_tokens), int(output_tokens), int(total_tokens), float(ai_cost_inr), float(gcp_cost_inr), int(tts_chars), provider[:80]),
+        )
+
+
+def get_cost_summary() -> dict[str, Any]:
+    with _conn() as con:
+        q_row = con.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action_type LIKE 'VOICE_QUERY:%' OR action_type LIKE 'LIVE_MCP:%'"
+        ).fetchone()
+        s_row = con.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()
+        t_row = con.execute(
+            """
+            SELECT
+                COALESCE(SUM(prompt_tokens), 0) AS pt,
+                COALESCE(SUM(output_tokens), 0) AS ot,
+                COALESCE(SUM(total_tokens), 0) AS tt,
+                COALESCE(SUM(ai_cost_inr), 0.0) AS ai_inr,
+                COALESCE(SUM(gcp_cost_inr), 0.0) AS gcp_inr,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr > 0 THEN 1 ELSE 0 END), 0) AS tts_paid,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr = 0 THEN 1 ELSE 0 END), 0) AS tts_free
+            FROM cost_telemetry
+            """
+        ).fetchone()
+
+    questions = int(q_row["cnt"]) if q_row else 0
+    sessions = max(int(s_row["cnt"]) if s_row else 0, 1 if questions > 0 else 0)
+    pt = int(t_row["pt"]) if t_row else 0
+    ot = int(t_row["ot"]) if t_row else 0
+    tt = int(t_row["tt"]) if t_row else 0
+    ai_inr = round(float(t_row["ai_inr"]) if t_row else 0.0, 4)
+    gcp_inr = round(float(t_row["gcp_inr"]) if t_row else 0.0, 4)
+    total_inr = round(ai_inr + gcp_inr, 4)
+    total_usd = round(total_inr / USD_TO_INR, 5)
+
+    q_div = max(questions, 1)
+    s_div = max(sessions, 1)
+
+    return {
+        "total_questions_answered": questions,
+        "total_sessions": sessions,
+        "prompt_tokens_total": pt,
+        "output_tokens_total": ot,
+        "total_tokens_used": tt,
+        "avg_tokens_per_question": round(tt / q_div) if questions > 0 else 0,
+        "avg_tokens_per_session": round(tt / s_div) if sessions > 0 else 0,
+        "total_ai_cost_inr": ai_inr,
+        "avg_ai_cost_per_question_inr": round(ai_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_gcp_other_cost_inr": gcp_inr,
+        "avg_gcp_other_cost_per_question_inr": round(gcp_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_combined_cost_inr": total_inr,
+        "total_combined_cost_usd": total_usd,
+        "avg_combined_cost_per_question_inr": round(total_inr / q_div, 4) if questions > 0 else 0.0,
+        "tts_paid_calls": int(t_row["tts_paid"]) if t_row else 0,
+        "tts_free_calls": int(t_row["tts_free"]) if t_row else 0,
+        "usd_to_inr": USD_TO_INR,
+    }
+
+
 def db_list_findings(tenant_id: str | None) -> list[dict[str, Any]]:
     with _conn() as con:
         if not tenant_id or tenant_id == "ALL":
@@ -365,6 +467,87 @@ def db_list_siem_alerts(tenant_id: str | None) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+
+USD_TO_INR = 93.0
+
+
+def record_cost_event(
+    event_type: str,
+    tenant_id: str = "ALL",
+    prompt_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    ai_cost_inr: float = 0.0,
+    gcp_cost_inr: float = 0.0,
+    tts_chars: int = 0,
+    provider: str = "",
+) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _conn() as con:
+        con.execute(
+            """
+            INSERT INTO cost_telemetry
+            (created_at, tenant_id, event_type, prompt_tokens, output_tokens, total_tokens, ai_cost_inr, gcp_cost_inr, tts_chars, provider)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (ts, tenant_id or "ALL", event_type, int(prompt_tokens), int(output_tokens), int(total_tokens), float(ai_cost_inr), float(gcp_cost_inr), int(tts_chars), provider[:80]),
+        )
+
+
+def get_cost_summary() -> dict[str, Any]:
+    with _conn() as con:
+        q_row = con.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action_type LIKE 'VOICE_QUERY:%' OR action_type LIKE 'LIVE_MCP:%'"
+        ).fetchone()
+        s_row = con.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()
+        t_row = con.execute(
+            """
+            SELECT
+                COALESCE(SUM(prompt_tokens), 0) AS pt,
+                COALESCE(SUM(output_tokens), 0) AS ot,
+                COALESCE(SUM(total_tokens), 0) AS tt,
+                COALESCE(SUM(ai_cost_inr), 0.0) AS ai_inr,
+                COALESCE(SUM(gcp_cost_inr), 0.0) AS gcp_inr,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr > 0 THEN 1 ELSE 0 END), 0) AS tts_paid,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr = 0 THEN 1 ELSE 0 END), 0) AS tts_free
+            FROM cost_telemetry
+            """
+        ).fetchone()
+
+    questions = int(q_row["cnt"]) if q_row else 0
+    sessions = max(int(s_row["cnt"]) if s_row else 0, 1 if questions > 0 else 0)
+    pt = int(t_row["pt"]) if t_row else 0
+    ot = int(t_row["ot"]) if t_row else 0
+    tt = int(t_row["tt"]) if t_row else 0
+    ai_inr = round(float(t_row["ai_inr"]) if t_row else 0.0, 4)
+    gcp_inr = round(float(t_row["gcp_inr"]) if t_row else 0.0, 4)
+    total_inr = round(ai_inr + gcp_inr, 4)
+    total_usd = round(total_inr / USD_TO_INR, 5)
+
+    q_div = max(questions, 1)
+    s_div = max(sessions, 1)
+
+    return {
+        "total_questions_answered": questions,
+        "total_sessions": sessions,
+        "prompt_tokens_total": pt,
+        "output_tokens_total": ot,
+        "total_tokens_used": tt,
+        "avg_tokens_per_question": round(tt / q_div) if questions > 0 else 0,
+        "avg_tokens_per_session": round(tt / s_div) if sessions > 0 else 0,
+        "total_ai_cost_inr": ai_inr,
+        "avg_ai_cost_per_question_inr": round(ai_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_gcp_other_cost_inr": gcp_inr,
+        "avg_gcp_other_cost_per_question_inr": round(gcp_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_combined_cost_inr": total_inr,
+        "total_combined_cost_usd": total_usd,
+        "avg_combined_cost_per_question_inr": round(total_inr / q_div, 4) if questions > 0 else 0.0,
+        "tts_paid_calls": int(t_row["tts_paid"]) if t_row else 0,
+        "tts_free_calls": int(t_row["tts_free"]) if t_row else 0,
+        "usd_to_inr": USD_TO_INR,
+    }
+
+
 def db_get_compliance_matrix(tenant_id: str | None) -> list[dict[str, Any]]:
     with _conn() as con:
         if not tenant_id or tenant_id == "ALL":
@@ -374,6 +557,87 @@ def db_get_compliance_matrix(tenant_id: str | None) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+
+USD_TO_INR = 93.0
+
+
+def record_cost_event(
+    event_type: str,
+    tenant_id: str = "ALL",
+    prompt_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    ai_cost_inr: float = 0.0,
+    gcp_cost_inr: float = 0.0,
+    tts_chars: int = 0,
+    provider: str = "",
+) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _conn() as con:
+        con.execute(
+            """
+            INSERT INTO cost_telemetry
+            (created_at, tenant_id, event_type, prompt_tokens, output_tokens, total_tokens, ai_cost_inr, gcp_cost_inr, tts_chars, provider)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (ts, tenant_id or "ALL", event_type, int(prompt_tokens), int(output_tokens), int(total_tokens), float(ai_cost_inr), float(gcp_cost_inr), int(tts_chars), provider[:80]),
+        )
+
+
+def get_cost_summary() -> dict[str, Any]:
+    with _conn() as con:
+        q_row = con.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action_type LIKE 'VOICE_QUERY:%' OR action_type LIKE 'LIVE_MCP:%'"
+        ).fetchone()
+        s_row = con.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()
+        t_row = con.execute(
+            """
+            SELECT
+                COALESCE(SUM(prompt_tokens), 0) AS pt,
+                COALESCE(SUM(output_tokens), 0) AS ot,
+                COALESCE(SUM(total_tokens), 0) AS tt,
+                COALESCE(SUM(ai_cost_inr), 0.0) AS ai_inr,
+                COALESCE(SUM(gcp_cost_inr), 0.0) AS gcp_inr,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr > 0 THEN 1 ELSE 0 END), 0) AS tts_paid,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr = 0 THEN 1 ELSE 0 END), 0) AS tts_free
+            FROM cost_telemetry
+            """
+        ).fetchone()
+
+    questions = int(q_row["cnt"]) if q_row else 0
+    sessions = max(int(s_row["cnt"]) if s_row else 0, 1 if questions > 0 else 0)
+    pt = int(t_row["pt"]) if t_row else 0
+    ot = int(t_row["ot"]) if t_row else 0
+    tt = int(t_row["tt"]) if t_row else 0
+    ai_inr = round(float(t_row["ai_inr"]) if t_row else 0.0, 4)
+    gcp_inr = round(float(t_row["gcp_inr"]) if t_row else 0.0, 4)
+    total_inr = round(ai_inr + gcp_inr, 4)
+    total_usd = round(total_inr / USD_TO_INR, 5)
+
+    q_div = max(questions, 1)
+    s_div = max(sessions, 1)
+
+    return {
+        "total_questions_answered": questions,
+        "total_sessions": sessions,
+        "prompt_tokens_total": pt,
+        "output_tokens_total": ot,
+        "total_tokens_used": tt,
+        "avg_tokens_per_question": round(tt / q_div) if questions > 0 else 0,
+        "avg_tokens_per_session": round(tt / s_div) if sessions > 0 else 0,
+        "total_ai_cost_inr": ai_inr,
+        "avg_ai_cost_per_question_inr": round(ai_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_gcp_other_cost_inr": gcp_inr,
+        "avg_gcp_other_cost_per_question_inr": round(gcp_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_combined_cost_inr": total_inr,
+        "total_combined_cost_usd": total_usd,
+        "avg_combined_cost_per_question_inr": round(total_inr / q_div, 4) if questions > 0 else 0.0,
+        "tts_paid_calls": int(t_row["tts_paid"]) if t_row else 0,
+        "tts_free_calls": int(t_row["tts_free"]) if t_row else 0,
+        "usd_to_inr": USD_TO_INR,
+    }
+
+
 def db_list_tickets(tenant_id: str | None) -> list[dict[str, Any]]:
     with _conn() as con:
         if not tenant_id or tenant_id == "ALL":
@@ -381,6 +645,87 @@ def db_list_tickets(tenant_id: str | None) -> list[dict[str, Any]]:
         else:
             rows = con.execute("SELECT * FROM tickets WHERE tenant_id = ? ORDER BY created_at DESC", (tenant_id,)).fetchall()
     return [dict(r) for r in rows]
+
+
+
+USD_TO_INR = 93.0
+
+
+def record_cost_event(
+    event_type: str,
+    tenant_id: str = "ALL",
+    prompt_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    ai_cost_inr: float = 0.0,
+    gcp_cost_inr: float = 0.0,
+    tts_chars: int = 0,
+    provider: str = "",
+) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _conn() as con:
+        con.execute(
+            """
+            INSERT INTO cost_telemetry
+            (created_at, tenant_id, event_type, prompt_tokens, output_tokens, total_tokens, ai_cost_inr, gcp_cost_inr, tts_chars, provider)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (ts, tenant_id or "ALL", event_type, int(prompt_tokens), int(output_tokens), int(total_tokens), float(ai_cost_inr), float(gcp_cost_inr), int(tts_chars), provider[:80]),
+        )
+
+
+def get_cost_summary() -> dict[str, Any]:
+    with _conn() as con:
+        q_row = con.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action_type LIKE 'VOICE_QUERY:%' OR action_type LIKE 'LIVE_MCP:%'"
+        ).fetchone()
+        s_row = con.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()
+        t_row = con.execute(
+            """
+            SELECT
+                COALESCE(SUM(prompt_tokens), 0) AS pt,
+                COALESCE(SUM(output_tokens), 0) AS ot,
+                COALESCE(SUM(total_tokens), 0) AS tt,
+                COALESCE(SUM(ai_cost_inr), 0.0) AS ai_inr,
+                COALESCE(SUM(gcp_cost_inr), 0.0) AS gcp_inr,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr > 0 THEN 1 ELSE 0 END), 0) AS tts_paid,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr = 0 THEN 1 ELSE 0 END), 0) AS tts_free
+            FROM cost_telemetry
+            """
+        ).fetchone()
+
+    questions = int(q_row["cnt"]) if q_row else 0
+    sessions = max(int(s_row["cnt"]) if s_row else 0, 1 if questions > 0 else 0)
+    pt = int(t_row["pt"]) if t_row else 0
+    ot = int(t_row["ot"]) if t_row else 0
+    tt = int(t_row["tt"]) if t_row else 0
+    ai_inr = round(float(t_row["ai_inr"]) if t_row else 0.0, 4)
+    gcp_inr = round(float(t_row["gcp_inr"]) if t_row else 0.0, 4)
+    total_inr = round(ai_inr + gcp_inr, 4)
+    total_usd = round(total_inr / USD_TO_INR, 5)
+
+    q_div = max(questions, 1)
+    s_div = max(sessions, 1)
+
+    return {
+        "total_questions_answered": questions,
+        "total_sessions": sessions,
+        "prompt_tokens_total": pt,
+        "output_tokens_total": ot,
+        "total_tokens_used": tt,
+        "avg_tokens_per_question": round(tt / q_div) if questions > 0 else 0,
+        "avg_tokens_per_session": round(tt / s_div) if sessions > 0 else 0,
+        "total_ai_cost_inr": ai_inr,
+        "avg_ai_cost_per_question_inr": round(ai_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_gcp_other_cost_inr": gcp_inr,
+        "avg_gcp_other_cost_per_question_inr": round(gcp_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_combined_cost_inr": total_inr,
+        "total_combined_cost_usd": total_usd,
+        "avg_combined_cost_per_question_inr": round(total_inr / q_div, 4) if questions > 0 else 0.0,
+        "tts_paid_calls": int(t_row["tts_paid"]) if t_row else 0,
+        "tts_free_calls": int(t_row["tts_free"]) if t_row else 0,
+        "usd_to_inr": USD_TO_INR,
+    }
 
 
 def db_save_ticket(ticket: dict[str, Any]) -> None:
@@ -559,3 +904,162 @@ def list_captured_knowledge(tenant_id: str | None, limit: int = 15) -> list[dict
                 (tenant_id, limit),
             ).fetchall()
     return [dict(r) for r in rows]
+
+USD_TO_INR = 93.0
+
+
+def record_cost_event(
+    event_type: str,
+    tenant_id: str = "ALL",
+    prompt_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    ai_cost_inr: float = 0.0,
+    gcp_cost_inr: float = 0.0,
+    tts_chars: int = 0,
+    provider: str = "",
+) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _conn() as con:
+        con.execute(
+            """
+            INSERT INTO cost_telemetry
+            (created_at, tenant_id, event_type, prompt_tokens, output_tokens, total_tokens, ai_cost_inr, gcp_cost_inr, tts_chars, provider)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (ts, tenant_id or "ALL", event_type, int(prompt_tokens), int(output_tokens), int(total_tokens), float(ai_cost_inr), float(gcp_cost_inr), int(tts_chars), provider[:80]),
+        )
+
+
+def get_cost_summary() -> dict[str, Any]:
+    with _conn() as con:
+        q_row = con.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action_type LIKE 'VOICE_QUERY:%' OR action_type LIKE 'LIVE_MCP:%'"
+        ).fetchone()
+        s_row = con.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()
+        t_row = con.execute(
+            """
+            SELECT
+                COALESCE(SUM(prompt_tokens), 0) AS pt,
+                COALESCE(SUM(output_tokens), 0) AS ot,
+                COALESCE(SUM(total_tokens), 0) AS tt,
+                COALESCE(SUM(ai_cost_inr), 0.0) AS ai_inr,
+                COALESCE(SUM(gcp_cost_inr), 0.0) AS gcp_inr,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr > 0 THEN 1 ELSE 0 END), 0) AS tts_paid,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr = 0 THEN 1 ELSE 0 END), 0) AS tts_free
+            FROM cost_telemetry
+            """
+        ).fetchone()
+
+    questions = int(q_row["cnt"]) if q_row else 0
+    sessions = max(int(s_row["cnt"]) if s_row else 0, 1 if questions > 0 else 0)
+    pt = int(t_row["pt"]) if t_row else 0
+    ot = int(t_row["ot"]) if t_row else 0
+    tt = int(t_row["tt"]) if t_row else 0
+    ai_inr = round(float(t_row["ai_inr"]) if t_row else 0.0, 4)
+    gcp_inr = round(float(t_row["gcp_inr"]) if t_row else 0.0, 4)
+    total_inr = round(ai_inr + gcp_inr, 4)
+    total_usd = round(total_inr / USD_TO_INR, 5)
+
+    q_div = max(questions, 1)
+    s_div = max(sessions, 1)
+
+    return {
+        "total_questions_answered": questions,
+        "total_sessions": sessions,
+        "prompt_tokens_total": pt,
+        "output_tokens_total": ot,
+        "total_tokens_used": tt,
+        "avg_tokens_per_question": round(tt / q_div) if questions > 0 else 0,
+        "avg_tokens_per_session": round(tt / s_div) if sessions > 0 else 0,
+        "total_ai_cost_inr": ai_inr,
+        "avg_ai_cost_per_question_inr": round(ai_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_gcp_other_cost_inr": gcp_inr,
+        "avg_gcp_other_cost_per_question_inr": round(gcp_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_combined_cost_inr": total_inr,
+        "total_combined_cost_usd": total_usd,
+        "avg_combined_cost_per_question_inr": round(total_inr / q_div, 4) if questions > 0 else 0.0,
+        "tts_paid_calls": int(t_row["tts_paid"]) if t_row else 0,
+        "tts_free_calls": int(t_row["tts_free"]) if t_row else 0,
+        "usd_to_inr": USD_TO_INR,
+    }
+
+
+USD_TO_INR = 93.0
+
+
+def record_cost_event(
+    event_type: str,
+    tenant_id: str = "ALL",
+    prompt_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    ai_cost_inr: float = 0.0,
+    gcp_cost_inr: float = 0.0,
+    tts_chars: int = 0,
+    provider: str = "",
+) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _conn() as con:
+        con.execute(
+            """
+            INSERT INTO cost_telemetry
+            (created_at, tenant_id, event_type, prompt_tokens, output_tokens, total_tokens, ai_cost_inr, gcp_cost_inr, tts_chars, provider)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (ts, tenant_id or "ALL", event_type, int(prompt_tokens), int(output_tokens), int(total_tokens), float(ai_cost_inr), float(gcp_cost_inr), int(tts_chars), provider[:80]),
+        )
+
+
+def get_cost_summary() -> dict[str, Any]:
+    with _conn() as con:
+        q_row = con.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action_type LIKE 'VOICE_QUERY:%' OR action_type LIKE 'LIVE_MCP:%'"
+        ).fetchone()
+        s_row = con.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()
+        t_row = con.execute(
+            """
+            SELECT
+                COALESCE(SUM(prompt_tokens), 0) AS pt,
+                COALESCE(SUM(output_tokens), 0) AS ot,
+                COALESCE(SUM(total_tokens), 0) AS tt,
+                COALESCE(SUM(ai_cost_inr), 0.0) AS ai_inr,
+                COALESCE(SUM(gcp_cost_inr), 0.0) AS gcp_inr,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr > 0 THEN 1 ELSE 0 END), 0) AS tts_paid,
+                COALESCE(SUM(CASE WHEN event_type = 'tts' AND gcp_cost_inr = 0 THEN 1 ELSE 0 END), 0) AS tts_free
+            FROM cost_telemetry
+            """
+        ).fetchone()
+
+    questions = int(q_row["cnt"]) if q_row else 0
+    sessions = max(int(s_row["cnt"]) if s_row else 0, 1 if questions > 0 else 0)
+    pt = int(t_row["pt"]) if t_row else 0
+    ot = int(t_row["ot"]) if t_row else 0
+    tt = int(t_row["tt"]) if t_row else 0
+    ai_inr = round(float(t_row["ai_inr"]) if t_row else 0.0, 4)
+    gcp_inr = round(float(t_row["gcp_inr"]) if t_row else 0.0, 4)
+    total_inr = round(ai_inr + gcp_inr, 4)
+    total_usd = round(total_inr / USD_TO_INR, 5)
+
+    q_div = max(questions, 1)
+    s_div = max(sessions, 1)
+
+    return {
+        "total_questions_answered": questions,
+        "total_sessions": sessions,
+        "prompt_tokens_total": pt,
+        "output_tokens_total": ot,
+        "total_tokens_used": tt,
+        "avg_tokens_per_question": round(tt / q_div) if questions > 0 else 0,
+        "avg_tokens_per_session": round(tt / s_div) if sessions > 0 else 0,
+        "total_ai_cost_inr": ai_inr,
+        "avg_ai_cost_per_question_inr": round(ai_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_gcp_other_cost_inr": gcp_inr,
+        "avg_gcp_other_cost_per_question_inr": round(gcp_inr / q_div, 4) if questions > 0 else 0.0,
+        "total_combined_cost_inr": total_inr,
+        "total_combined_cost_usd": total_usd,
+        "avg_combined_cost_per_question_inr": round(total_inr / q_div, 4) if questions > 0 else 0.0,
+        "tts_paid_calls": int(t_row["tts_paid"]) if t_row else 0,
+        "tts_free_calls": int(t_row["tts_free"]) if t_row else 0,
+        "usd_to_inr": USD_TO_INR,
+    }
